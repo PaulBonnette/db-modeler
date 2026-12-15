@@ -574,7 +574,7 @@ function modeler() { return {
 }; }
 
 /* ======================= canvas graph ======================= */
-const PITCH = .3;      // fixed 3D tilt
+const PITCH = 0;       // fixed: always look straight at the tables, never down or up
 const GAP = 300;       // distance between tag layers in 3D
 const SEL = '#22d3ee', REL = '#facc15';
 class Graph {
