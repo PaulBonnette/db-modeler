@@ -6,6 +6,7 @@ A Laravel package for designing a database before you build it, then generating 
 - **Normalized view** and a full-screen **2D / 3D view** (tags are the third dimension), with table search
 - **Scenarios** whose steps highlight the tables they use and become test specs
 - **AI instructions** export (markdown)
+- **Save to file / Load from file** for one database or all of them (loading adds new ones, never overwrites)
 - Per-user access: edit, read only, or notes only
 
 ## Install

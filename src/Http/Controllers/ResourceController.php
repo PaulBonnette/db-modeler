@@ -21,7 +21,7 @@ use Illuminate\Validation\Rule;
 /** One small CRUD endpoint for every kind of thing in a project. Everything is scoped to the project in the URL. */
 class ResourceController extends Controller
 {
-    private const MODELS = [
+    protected const MODELS = [
         'tags' => Tag::class, 'tables' => DesignTable::class, 'fields' => Field::class,
         'constraints' => Constraint::class, 'relationships' => Relationship::class,
         'scenarios' => Scenario::class, 'steps' => ScenarioStep::class, 'records' => DefaultRecord::class,
@@ -136,7 +136,7 @@ class ResourceController extends Controller
         return response()->noContent();
     }
 
-    private function defaults(string $resource, Project $project, array $data): array
+    protected function defaults(string $resource, Project $project, array $data): array
     {
         switch ($resource) {
             case 'tags':
@@ -161,7 +161,7 @@ class ResourceController extends Controller
         return $data;
     }
 
-    private function sync(string $resource, Model $model, array $data): void
+    protected function sync(string $resource, Model $model, array $data): void
     {
         if (in_array($resource, ['tables', 'scenarios'], true) && array_key_exists('tag_ids', $data)) {
             $model->tags()->sync($data['tag_ids'] ?? []);
@@ -172,7 +172,7 @@ class ResourceController extends Controller
         }
     }
 
-    private function rules(string $resource, Project $project, Request $request, ?Model $m = null): array
+    protected function rules(string $resource, Project $project, Request $request, ?Model $m = null): array
     {
         $pid = $project->id;
         $tableExists = Rule::exists('dbm_tables', 'id')->where('project_id', $pid);

@@ -186,6 +186,26 @@ function modeler() { return {
   },
   flash(m, err = false) { this.msg = m; this.msgErr = err; clearTimeout(this._t); this._t = setTimeout(() => this.msg = '', err ? 6000 : 1500); },
   p(path) { return `/projects/${this.pid}${path}`; },
+  /** Save the open database, or all of them, to a .json file. */
+  async saveFile(all) {
+    try {
+      const data = await this.call('GET', '/export' + (all ? '' : '?project=' + this.pid));
+      const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 1)], {type: 'application/json'}));
+      const name = all ? 'all-databases' : this.s.project.name.replace(/\W+/g, '-').replace(/^-|-$/g, '').toLowerCase() || 'database';
+      a.download = `${name}-${new Date().toISOString().slice(0, 10)}.db-modeler.json`; a.click(); URL.revokeObjectURL(a.href);
+    } catch (e) { this.flash(e.message, true); }
+  },
+  /** Load a saved file: it is added as new database(s), then the first one is opened. */
+  async loadFile(ev) {
+    const file = ev.target.files[0]; ev.target.value = ''; if (!file) return;
+    let data;
+    try { data = JSON.parse(await file.text()); } catch { return this.flash('That file is not readable JSON. Choose a file made with "Save to file".', true); }
+    try {
+      const r = await this.call('POST', '/import', data);
+      await this.loadProjects(); this.pid = r.projects[0].id; await this.loadProject();
+      this.flash('Loaded ' + r.projects.map(p => `${p.name} (${p.tables} tables)`).join(', '));
+    } catch (e) { this.flash(e.message, true); }
+  },
   async init() {
     await this.loadProjects();
     const last = +localStorage.getItem('dbm.pid');

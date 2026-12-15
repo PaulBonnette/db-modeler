@@ -1,5 +1,6 @@
 <?php
 
+use DbModeler\Http\Controllers\FileController;
 use DbModeler\Http\Controllers\KeymapController;
 use DbModeler\Http\Controllers\PageController;
 use DbModeler\Http\Controllers\ProjectController;
@@ -18,6 +19,9 @@ Route::prefix(config('db-modeler.prefix'))
             Route::get('keymap', [KeymapController::class, 'show']);
             Route::put('keymap', [KeymapController::class, 'update']);
             Route::delete('keymap', [KeymapController::class, 'destroy']);
+
+            Route::get('export', [FileController::class, 'export']);
+            Route::post('import', [FileController::class, 'import']);
 
             Route::get('projects', [ProjectController::class, 'index']);
             Route::post('projects', [ProjectController::class, 'store']);

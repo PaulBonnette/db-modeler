@@ -22,6 +22,10 @@
     <button @click="newProject()" x-show="canEdit">+ New database</button>
     <button @click="renameProject()" x-show="s">Rename</button>
     <button class="danger" @click="deleteProject()" x-show="s && canEdit">Delete</button>
+    <button @click="saveFile(false)" x-show="s" title="Save this database to a file">Save to file</button>
+    <button @click="saveFile(true)" x-show="projects.length > 1" title="Save every database to one file">Save all</button>
+    <button @click="$refs.load.click()" x-show="canEdit" title="Add the database(s) from a saved file; nothing is overwritten">Load from file</button>
+    <input type="file" accept=".json,application/json" x-ref="load" @change="loadFile($event)" hidden>
     <span class="badge-ro" x-show="s && !canEdit" x-text="canNotes ? 'Read-only · you can edit notes' : 'Read-only'"></span>
     <span class="grow"></span>
     <span class="toast" x-show="msg" x-text="msg" :class="{err: msgErr}"></span>
