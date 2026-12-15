@@ -80,7 +80,7 @@ const inputLabel = (scheme, spec) => scheme === 'keyboard' ? (KEY_NAMES[spec] ||
 const CONTROL_SCHEMES = {
   mouse: {
     label: 'Mouse',
-    hint: m => m === '3d' ? 'Drag left / right to rotate · wheel to zoom · right-drag or Shift-drag to move · click a table to select it' : 'Drag a table to move it · drag background to move · wheel to zoom · click a table to select it',
+    hint: m => m === '3d' ? 'Drag the background to pan · wheel to zoom · right-drag to rotate · click a tab to select a tag · Shift-click a tab for 2D (Esc returns) · double-click the background to reset' : 'Drag a table to move it · drag background to move · wheel to zoom · click a table to select it',
     start: () => () => {},
   },
   keyboard: {
@@ -167,7 +167,7 @@ function modeler() { return {
   nt: {name:'', color:'#3b82f6', description:''}, ntable: '', nscen: '', tid: null, sid: null,
   norm: {tables:[], edges:[]}, normAll: false, normTags: [],
   ai: '', aiSchema: true, aiTests: true, aiTags: [],
-  graphOpen: false, gstatus: '', gtagName: '', psel: null, ptab: 'info', ptable: null, pparents: [], pchildren: [], sedge: '', gcontrol: localStorage.getItem('adm.control') || 'mouse', gsens: +(localStorage.getItem('adm.sens') || 1), ginvert: localStorage.getItem('adm.invert') === '1',
+  graphOpen: false, gstatus: '', gtagName: '', psel: null, ptab: 'info', ptable: null, pparents: [], pchildren: [], sedge: '', gcontrol: localStorage.getItem('adm.control2') || 'mouse', gsens: +(localStorage.getItem('adm.sens') || 1), ginvert: localStorage.getItem('adm.invert') === '1',
   km: mergeKeymap(null), kmOpen: false, kmTab: 'keyboard', padInfo: '', kmDirty: false, kmLoaded: false, capture: null, // key map
   schemes: Object.entries(CONTROL_SCHEMES).map(([id, c]) => ({id, label: c.label})), gmode: '3d', g2d: false, g2dSaved: [], gnorm: false, gcols: true, gtags: [], gscen: 0, gstep: -1, ginfo: '',
 
@@ -384,14 +384,15 @@ function modeler() { return {
 
   /* ---------- graph ---------- */
   async openGraph(scenId = 0) {
+    if (!this._esc) { this._esc = e => this.onEscape(e); addEventListener('keydown', this._esc); }
     this.graphOpen = true; this.g2d = false; this.gmode = '3d'; if (scenId) { this.gscen = scenId; this.gstep = -1; }
     await this.$nextTick();
-    if (!G) G = new Graph(this.$refs.cv, this.$refs.stage, { select: x => this.onSelect(x), tagClick: id => this.selectTagClick(id), moved: n => this.persistPos([n]), tag2d: d => this.tag2d(d), status: t => this.gstatus = t, action: a => this.gaction(a) });
+    if (!G) G = new Graph(this.$refs.cv, this.$refs.stage, { select: x => this.onSelect(x), tagClick: id => this.selectTagClick(id), tagTo2d: id => this.tagTo2d(id), flatDone: () => this.set2d(true), moved: n => this.persistPos([n]), tag2d: d => this.tag2d(d), status: t => this.gstatus = t, action: a => this.gaction(a) });
     if (!this.kmLoaded) await this.loadKm();
     this.setControl(); G.resize(); await this.graphData(); G.resetSession(); // opening the graph always starts fresh
-    try { await this.$refs.graphBox.requestFullscreen?.(); } catch {}
+    try { await this.$refs.graphBox.requestFullscreen?.(); navigator.keyboard?.lock?.(['Escape']).catch(() => {}); } catch {} // with Escape locked, it reaches the page; hold it to leave full screen
   },
-  closeGraph() { this.graphOpen = false; this.kmOpen = false; this.stopCapture(); G?.setControl(null); if (document.fullscreenElement) document.exitFullscreen(); },
+  closeGraph() { navigator.keyboard?.unlock?.(); this.graphOpen = false; this.kmOpen = false; this.stopCapture(); G?.setControl(null); if (document.fullscreenElement) document.exitFullscreen(); },
   toggleFull() { document.fullscreenElement ? document.exitFullscreen() : this.$refs.graphBox.requestFullscreen?.(); },
   async graphData() {
     let nodes, edges;
@@ -498,7 +499,7 @@ function modeler() { return {
   },
   setControl() {
     if (!CONTROL_SCHEMES[this.gcontrol]) this.gcontrol = 'mouse';
-    localStorage.setItem('adm.control', this.gcontrol); localStorage.setItem('adm.sens', this.gsens); localStorage.setItem('adm.invert', this.ginvert ? '1' : '0');
+    localStorage.setItem('adm.control2', this.gcontrol); localStorage.setItem('adm.sens', this.gsens); localStorage.setItem('adm.invert', this.ginvert ? '1' : '0');
     G.opts = {sens: +this.gsens, invert: this.ginvert}; G.setControl(this.gcontrol);
   },
   controlHint() { return CONTROL_SCHEMES[this.gcontrol]?.hint(this.gmode) || ''; },
@@ -566,6 +567,13 @@ function modeler() { return {
   fieldType(f) { return f.type + (f.length ? '(' + f.length + ')' : '') + (f.type === 'enum' && f.options ? ' [' + f.options + ']' : ''); },
   /** Clicking a tag (a chip or a layer caption) filters the graph to it, or removes that filter. */
   /** Click on a tag (layer tab or chip): it becomes the selected tag, which the 2D view then shows. No camera change. */
+  /** Shift-click on a tag tab: select it, turn the structure face-on, then continue into the 2D view. */
+  tagTo2d(id) { if (this.g2d) return; G.curTag = id; G.sel = G.selEdge = null; G.changed(); G.spinFlat(); },
+  /** Escape: leave the 2D view, else drop the selection. */
+  onEscape(e) {
+    if (e.key !== 'Escape' || !this.graphOpen || this.capture || this.aiEdit || this.kmOpen) return;
+    if (this.g2d) { e.preventDefault(); this.set2d(false); } else if (G.sel != null || G.curTag != null || G.selEdge != null) { G.sel = G.selEdge = G.curTag = null; G.changed(); }
+  },
   selectTagClick(id) {
     if (this.g2d) { this.gtags = [id]; G.curTag = id; G.sel = G.selEdge = null; this.redraw(); return; } // 2D always shows exactly one tag
     G.selectTag(id);
@@ -657,6 +665,11 @@ class Graph {
   }
   stopGlide() { this._glide = null; this._glideOff?.(); this._glideOff = null; }
   /** Smoothly slide the view so the screen point (x, y) ends up in the middle. */
+  /** Turn the structure face-on (yaw 0) in a short animation, then call cb.flatDone: used to fly a tag out into the 2D view. */
+  spinFlat() {
+    this.stopGlide(); const c = this.c3, y0 = c.yaw, target = Math.round(y0 / (2 * Math.PI)) * 2 * Math.PI; let t = 0; this.fitted = false;
+    const off = this.tick(dt => { t += dt; const k = Math.min(1, t / .7); c.yaw = y0 + (target - y0) * (1 - Math.pow(1 - k, 3)); if (k >= 1) { off(); this.cb.flatDone?.(); } return true; });
+  }
   panToScreen(x, y) {
     const c = this.cam; this.fitted = false; this._glide = {tx: c.px - (x - this.W / 2), ty: c.py - (y - this.H / 2)};
     if (this._glideOff) return;
@@ -854,11 +867,11 @@ class Graph {
       ctx.globalAlpha = .09 * k; ctx.fillStyle = col; ctx.fill(); ctx.globalAlpha = (focus && tag != null ? .95 : .6) * k; ctx.strokeStyle = col; ctx.lineWidth = focus && tag != null ? 3 : 1.5; ctx.stroke(); ctx.globalAlpha = k;
       // a tab on top of the layer: always readable, even when the layer is seen edge-on; clicking it selects the tag without moving the camera
       const fs = 13, cap = (this.filter.includes(t) ? '✓ ' : '') + (this.tags.find(g => g.id === t)?.name || 'untagged');
-      ctx.font = `600 ${fs}px system-ui`; const w = ctx.measureText(cap).width + 18, h = fs + 10, on = tag === t;
+      ctx.font = `600 ${fs}px system-ui`; const w = ctx.measureText(cap).width + 18, h = fs + 10, on = tag === t, mine = !!this.byId.get(this.sel)?.tags.includes(t);
       const cx = Math.max(w / 2 + 4, Math.min(this.W - w / 2 - 4, (q[0].x + q[1].x) / 2)), top = Math.max(4, Math.min(this.H - h - 4, Math.min(q[0].y, q[1].y) - h - 6));
-      ctx.globalAlpha = 1; ctx.beginPath(); ctx.roundRect(cx - w / 2, top, w, h, 6); ctx.fillStyle = on ? col : '#0f172a'; ctx.fill();
-      ctx.lineWidth = on ? 3 : 1.5; ctx.strokeStyle = on ? '#fff' : col; ctx.stroke();
-      ctx.fillStyle = on ? '#fff' : col; ctx.textBaseline = 'middle'; ctx.fillText(cap, cx - w / 2 + 9, top + h / 2 + 1); ctx.textBaseline = 'alphabetic';
+      ctx.globalAlpha = 1; ctx.beginPath(); ctx.roundRect(cx - w / 2, top, w, h, 6); ctx.fillStyle = on || mine ? col : '#0f172a'; ctx.fill();
+      ctx.lineWidth = on || mine ? 3 : 1.5; ctx.strokeStyle = on ? '#fff' : mine ? '#fde047' : col; ctx.stroke(); // yellow rim: the selected table is in this tag
+      ctx.fillStyle = on || mine ? '#fff' : col; ctx.textBaseline = 'middle'; ctx.fillText(cap, cx - w / 2 + 9, top + h / 2 + 1); ctx.textBaseline = 'alphabetic';
       if (t != null) this.caps.push({x: cx - w / 2, y: top, w, h, tag: t});
     });
 
@@ -925,21 +938,22 @@ class Graph {
     const cv = this.cv; let st = null;
     const pos = e => { const r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
     cv.addEventListener('contextmenu', e => e.preventDefault());
-    cv.addEventListener('mousedown', e => { const [x, y] = pos(e); const node = this.hit(x, y); st = {x, y, node, cap: node ? null : this.capAt(x, y), pan: e.button === 2 || e.shiftKey, moved: false}; cv.style.cursor = 'grabbing'; });
+    cv.addEventListener('mousedown', e => { const [x, y] = pos(e); const node = this.hit(x, y); st = {x, y, node, cap: node ? null : this.capAt(x, y), pan: e.button === 2 || e.shiftKey, rot: e.button === 2 || e.ctrlKey, shift: e.shiftKey, moved: false}; cv.style.cursor = 'grabbing'; });
     window.addEventListener('mousemove', e => {
       if (!st) return; const [x, y] = pos(e), dx = x - st.x, dy = y - st.y; st.x = x; st.y = y; if (Math.abs(dx) + Math.abs(dy) > 0) st.moved = true;
       const c = this.cam; this.stopGlide(); this.fitted = false;
       if (st.node && this.mode === '2d' && !st.pan) { st.node.x += dx / c.zoom; st.node.y += dy / c.zoom; st.node.drag = true; }
       else if (!this.mouseCam) { /* camera is driven by the chosen control scheme */ }
-      else if (this.mode === '3d' && !st.pan) c.yaw += dx * .008; // left / right rotates the whole structure
+      else if (this.mode === '3d' && st.rot) c.yaw += dx * .008; // right-drag (or Ctrl-drag): left / right rotates the whole structure; a plain drag pans
       else { c.px += dx; c.py += dy; }
       this.draw();
     });
     window.addEventListener('mouseup', () => {
       if (!st) return; cv.style.cursor = 'grab';
-      if (st.node?.drag) { st.node.drag = false; this.cb.moved(st.node); } else if (!st.moved) { if (st.cap != null) this.cb.tagClick?.(st.cap); else this.selectNode(st.node?.id ?? null, false); }
+      if (st.node?.drag) { st.node.drag = false; this.cb.moved(st.node); } else if (!st.moved) { if (st.cap != null) { if (st.shift && this.mode === '3d') this.cb.tagTo2d?.(st.cap); else this.cb.tagClick?.(st.cap); } else this.selectNode(st.node?.id ?? null, false); }
       st = null;
     });
+    cv.addEventListener('dblclick', e => { const [x, y] = pos(e); if (!this.hit(x, y) && this.capAt(x, y) == null) { this.resetView(); this.draw(); } });
     cv.addEventListener('mousemove', e => { if (st) return; const [x, y] = pos(e); cv.style.cursor = this.hit(x, y) || this.capAt(x, y) != null ? 'pointer' : 'grab'; });
     cv.addEventListener('wheel', e => { e.preventDefault(); if (!this.mouseCam) return; const c = this.cam; this.fitted = false; c.zoom = this.clampZoom(c.zoom * Math.exp(-e.deltaY * .001)); this.draw(); }, {passive: false});
   }
