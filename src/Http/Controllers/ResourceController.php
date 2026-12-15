@@ -3,6 +3,7 @@
 namespace AiDbModeler\Http\Controllers;
 
 use AiDbModeler\Models\Constraint;
+use AiDbModeler\Models\DefaultRecord;
 use AiDbModeler\Models\DesignTable;
 use AiDbModeler\Models\Field;
 use AiDbModeler\Models\Project;
@@ -23,7 +24,7 @@ class ResourceController extends Controller
     private const MODELS = [
         'tags' => Tag::class, 'tables' => DesignTable::class, 'fields' => Field::class,
         'constraints' => Constraint::class, 'relationships' => Relationship::class,
-        'scenarios' => Scenario::class, 'steps' => ScenarioStep::class,
+        'scenarios' => Scenario::class, 'steps' => ScenarioStep::class, 'records' => DefaultRecord::class,
     ];
 
     public function store(Request $request, Project $project, string $resource)
@@ -79,6 +80,39 @@ class ResourceController extends Controller
         return response()->noContent();
     }
 
+    /** Add many default records at once (pasted from a spreadsheet). */
+    public function importRecords(Request $request, Project $project, int $table)
+    {
+        $table = DesignTable::inProject($project->id)->findOrFail($table);
+        $data = $request->validate([
+            'rows' => ['required', 'array', 'max:2000'], 'rows.*' => ['array', 'max:100', $this->scalars()],
+            'replace' => ['boolean'],
+        ]);
+        DB::transaction(function () use ($table, $data) {
+            if ($data['replace'] ?? false) {
+                $table->records()->delete();
+            }
+            $sort = (int) $table->records()->max('sort');
+            foreach ($data['rows'] as $row) {
+                $table->records()->create(['values' => $row, 'sort' => ++$sort]);
+            }
+        });
+
+        return response()->json(['count' => count($data['rows'])], 201);
+    }
+
+    /** Values of a default record are plain text/numbers keyed by column name. */
+    private function scalars(): \Closure
+    {
+        return function ($attribute, $value, $fail) {
+            foreach ((array) $value as $k => $v) {
+                if (! is_string($k) || ! preg_match('/^[A-Za-z_][A-Za-z0-9_]{0,63}$/', $k) || (! is_null($v) && ! is_scalar($v)) || strlen((string) $v) > 2000) {
+                    return $fail("$attribute has a bad column name or value.");
+                }
+            }
+        };
+    }
+
     public function reorder(Request $request, Project $project, int $scenario)
     {
         $scenario = Scenario::inProject($project->id)->findOrFail($scenario);
@@ -102,6 +136,9 @@ class ResourceController extends Controller
             case 'relationships':
             case 'scenarios':
                 $data['project_id'] = $project->id;
+                break;
+            case 'records':
+                $data += ['sort' => (int) DefaultRecord::where('table_id', $data['table_id'])->max('sort') + 1];
                 break;
             case 'fields':
                 $data += ['sort' => (int) Field::where('table_id', $data['table_id'])->max('sort') + 1];
@@ -156,6 +193,8 @@ class ResourceController extends Controller
                 'type' => ['required', Rule::in(config('ai-db-modeler.types'))],
                 'length' => ['nullable', 'string', 'max:20'], 'options' => ['nullable', 'string', 'max:500'],
                 'nullable' => $bool, 'is_unsigned' => $bool, 'is_primary' => $bool, 'is_unique' => $bool, 'is_indexed' => $bool,
+                'auto_increment' => $bool, 'is_hidden' => $bool, 'is_fillable' => $bool, 'is_searchable' => $bool, 'is_title' => $bool,
+                'validation' => ['nullable', 'string', 'max:500'],
                 'default' => ['nullable', 'string', 'max:255'],
                 'description' => $text, 'ai_instructions' => $text,
                 'sort' => ['nullable', 'integer', 'min:0'],
@@ -171,7 +210,7 @@ class ResourceController extends Controller
             'relationships' => [
                 'from_table_id' => ['required', $tableExists], 'to_table_id' => ['required', $tableExists],
                 'type' => ['required', Rule::in(['one_to_one', 'one_to_many', 'many_to_many'])],
-                'fk_name' => $identOpt, 'pivot_table' => $identOpt, 'nullable' => $bool,
+                'fk_name' => $identOpt, 'pivot_table' => $identOpt, 'parent_key' => $identOpt, 'nullable' => $bool,
                 'on_delete' => $actions, 'on_update' => $actions,
                 'label' => ['nullable', 'string', 'max:120'], 'ai_instructions' => $text,
             ],
@@ -180,6 +219,10 @@ class ResourceController extends Controller
                 'description' => $text, 'ai_instructions' => $text,
                 // a scenario always belongs to at least one tag
                 'tag_ids' => ['required', 'array', 'min:1'], 'tag_ids.*' => [$tagExists],
+            ],
+            'records' => [
+                'table_id' => ['required', $tableExists],
+                'values' => ['required', 'array', 'max:100', $this->scalars()],
             ],
             'steps' => [
                 'scenario_id' => ['required', Rule::exists('adm_scenarios', 'id')->where('project_id', $pid)],

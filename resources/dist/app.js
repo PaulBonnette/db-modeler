@@ -152,9 +152,10 @@ let G = null; // the graph lives outside Alpine so it is not wrapped in reactive
 const SAVE = {
   tags: ['name','color','description'],
   tables: ['name','description','ai_instructions','auto_id','has_timestamps','soft_deletes','tag_ids'],
-  fields: ['name','type','length','options','nullable','is_unsigned','is_primary','is_unique','is_indexed','default','description','ai_instructions'],
+  fields: ['name','type','length','options','nullable','is_unsigned','is_primary','is_unique','is_indexed','auto_increment','is_hidden','is_fillable','is_searchable','is_title','validation','default','description','ai_instructions'],
+  records: ['values'],
   constraints: ['kind','name','columns','expression','ai_instructions'],
-  relationships: ['from_table_id','to_table_id','type','fk_name','nullable','on_delete','on_update','pivot_table','label','ai_instructions'],
+  relationships: ['from_table_id','to_table_id','type','fk_name','parent_key','nullable','on_delete','on_update','pivot_table','label','ai_instructions'],
   scenarios: ['name','description','ai_instructions','tag_ids'],
 };
 
@@ -162,6 +163,7 @@ function modeler() { return {
   projects: [], pid: '', s: null, tab: 'tags', msg: '', msgErr: false, _t: null,
   tabs: [['tags','0 · Tags'],['tables','1 · Tables & fields'],['rels','2 · Relationships'],['norm','3 · Normalized view'],['ai','4 · AI instructions'],['scen','5 · Scenarios']],
   actions: ['restrict','cascade','set null','no action'],
+  ttab: 'fields', aiEdit: null, tableAi: '', rnew: {parent: '', child: ''}, showPaste: false, pasteText: '', pasteReplace: false,
   nt: {name:'', color:'#3b82f6', description:''}, ntable: '', nscen: '', tid: null, sid: null,
   norm: {tables:[], edges:[]}, normAll: false, normTags: [],
   ai: '', aiSchema: true, aiTests: true, aiTags: [],
@@ -197,7 +199,7 @@ function modeler() { return {
   async reload() {
     const open = new Set((this.s?.tables || []).flatMap(t => t.fields.filter(f => f._open).map(f => f.id)));
     const s = await this.call('GET', this.p('/state'));
-    s.tables.forEach(t => t.fields.forEach(f => f._open = open.has(f.id)));
+    s.tables.forEach(t => { t.fields.forEach(f => f._open = open.has(f.id)); t.records.forEach(r => { if (Array.isArray(r.values)) r.values = {}; }); });
     this.s = s;
     if (this.tab === 'norm') this.loadNorm();
   },
@@ -260,6 +262,72 @@ function modeler() { return {
   get table() { return this.s?.tables.find(t => t.id === this.tid); },
   async addTable() { const t = await this.create('tables', {name: this.ntable}); if (t) { this.tid = t.id; this.ntable = ''; } },
   async addField() { const n = this.table.fields.length + 1; await this.create('fields', {table_id: this.table.id, name: 'field_' + n, type: 'string'}); },
+  /* ---------- table editor: AI icon editor, indexes, default records, parents & children ---------- */
+  openAi(kind, obj, title) { this.aiEdit = {kind, obj, title}; },
+  async closeAi() { const e = this.aiEdit; if (!e) return; this.aiEdit = null; await this.save(e.kind, e.obj); },
+  fieldsOf(id) { return this.s.tables.find(t => t.id === id)?.fields ?? []; },
+  /** Every column the table has or will get: the id, its fields, foreign keys from its parents, timestamps. */
+  tcols() {
+    const t = this.table; if (!t) return []; const n = [];
+    if (t.auto_id && !t.fields.some(f => f.is_primary)) n.push('id');
+    t.fields.forEach(f => n.push(f.name));
+    this.s.relationships.filter(r => r.to_table_id === t.id && r.type !== 'many_to_many').forEach(r => { const k = r.fk_name || this.fkDefault(r); if (!n.includes(k)) n.push(k); });
+    if (t.has_timestamps) n.push('created_at', 'updated_at'); if (t.soft_deletes) n.push('deleted_at');
+    return n;
+  },
+  derivedIdx() {
+    const t = this.table, out = [];
+    t.fields.forEach(f => { [['is_primary', 'primary'], ['is_unique', 'unique'], ['is_indexed', 'index']].forEach(([k, kind]) => { if (f[k]) out.push({key: kind + f.id, kind, cols: f.name}); }); });
+    this.s.relationships.filter(r => r.to_table_id === t.id && r.type !== 'many_to_many').forEach(r => out.push({key: 'fk' + r.id, kind: 'index (foreign key)', cols: r.fk_name || this.fkDefault(r)}));
+    return out;
+  },
+  async addIdxCol(c, ev) { const v = ev.target.value; ev.target.value = ''; if (!v) return; c.columns = [...(c.columns || []), v]; await this.save('constraints', c); },
+  async rmIdxCol(c, col) { c.columns = (c.columns || []).filter(x => x !== col); await this.save('constraints', c); },
+  async moveIdxCol(c, i, d) { const a = [...c.columns]; [a[i], a[i + d]] = [a[i + d], a[i]]; c.columns = a; await this.save('constraints', c); },
+  reccols() { // the table's columns (no timestamps), plus any other column already used by a record
+    const base = this.tcols().filter(n => !['created_at', 'updated_at', 'deleted_at'].includes(n));
+    const extra = new Set(); this.table.records.forEach(r => Object.keys(r.values).forEach(k => { if (!base.includes(k)) extra.add(k); }));
+    return [...base, ...extra];
+  },
+  async addRecord() { await this.create('records', {table_id: this.table.id, values: {}}); },
+  async saveRecord(r) { try { await this.call('PUT', this.p(`/records/${r.id}`), {values: r.values}); this.flash('Saved'); } catch (e) { this.flash(e.message, true); await this.reload(); } },
+  async importPaste() {
+    const rows = this.parseTable(this.pasteText); if (rows.length < 2) return this.flash('Paste at least a header line and one row.', true);
+    const head = rows[0].map(h => h.trim()), data = rows.slice(1).filter(r => r.some(c => c.trim() !== '')).map(r => Object.fromEntries(head.map((h, i) => [h, (r[i] ?? '').trim()]).filter(([h]) => h)));
+    try { await this.call('POST', this.p(`/tables/${this.table.id}/records/import`), {rows: data, replace: this.pasteReplace}); this.pasteText = ''; this.showPaste = false; await this.reload(); this.flash(data.length + ' records added'); }
+    catch (e) { this.flash(e.message, true); }
+  },
+  parseTable(text) { // tab- or comma-separated, with "quoted, values"
+    const delim = text.includes('\t') ? '\t' : ',', rows = []; let row = [], cell = '', q = false;
+    for (let i = 0; i < text.length; i++) {
+      const ch = text[i];
+      if (q) { if (ch === '"' && text[i + 1] === '"') { cell += '"'; i++; } else if (ch === '"') q = false; else cell += ch; }
+      else if (ch === '"') q = true; else if (ch === delim) { row.push(cell); cell = ''; }
+      else if (ch === '\n' || ch === '\r') { if (ch === '\r' && text[i + 1] === '\n') i++; row.push(cell); rows.push(row); row = []; cell = ''; }
+      else cell += ch;
+    }
+    if (cell !== '' || row.length) { row.push(cell); rows.push(row); }
+    return rows.filter(r => r.some(c => c.trim() !== ''));
+  },
+  relGroups() {
+    const id = this.table.id, rs = this.s.relationships;
+    return [{side: 'parent', title: 'Parents — tables this table points at', rels: rs.filter(r => r.to_table_id === id), empty: 'No parents yet.'},
+            {side: 'child', title: 'Children — tables that point at this table', rels: rs.filter(r => r.from_table_id === id), empty: 'No children yet.'}];
+  },
+  async addRelation(side) {
+    let other = this.rnew[side]; if (!other) return;
+    if (other === '__new__') {
+      const name = prompt('Name of the new table:'); if (!name) return;
+      const t = await this.create('tables', {name, tag_ids: [...this.table.tag_ids]}); if (!t) return; other = t.id;
+    }
+    other = +other; const me = this.table.id;
+    const r = await this.create('relationships', {from_table_id: side === 'parent' ? other : me, to_table_id: side === 'parent' ? me : other, type: 'one_to_many', on_delete: 'restrict', on_update: 'cascade'});
+    if (r) this.rnew[side] = '';
+  },
+  async loadTableAi(id) {
+    try { const r = await this.call('GET', this.p(`/tables/${id}/instructions`)); if (this.table?.id === id) this.tableAi = r.markdown; } catch (e) { this.flash(e.message, true); }
+  },
+  async copyTableAi() { try { await navigator.clipboard.writeText(this.tableAi); } catch { document.querySelector('textarea.md').select(); document.execCommand('copy'); } this.flash('Copied'); },
   async addConstraint() { await this.create('constraints', {table_id: this.table.id, kind: 'index', columns: []}); },
   relsOf(id) { return this.s.relationships.filter(r => r.from_table_id === id || r.to_table_id === id); },
   relText(r) {

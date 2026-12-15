@@ -72,7 +72,7 @@
           </div>
         </template>
       </aside>
-      <section x-show="table">
+      <section x-show="table" x-effect="if (ttab==='ai' && table) loadTableAi(table.id)">
         <template x-if="table">
         <div>
           <div class="row">
@@ -84,7 +84,7 @@
             <button class="danger" @click="del('tables',table,'Delete table '+table.name+' with its fields and relationships?')">Delete table</button>
           </div>
           <label>Description <textarea rows="2" x-model="table.description" @change="save('tables',table)"></textarea></label>
-          <label class="ai">AI instructions for this table <textarea rows="3" x-model="table.ai_instructions" @change="save('tables',table)" placeholder="Anything the AI must know to build this table: conventions, business rules, seed data, model behaviour…"></textarea></label>
+          <label class="ai">AI instructions for this table <textarea rows="2" x-model="table.ai_instructions" @change="save('tables',table)" placeholder="Anything the AI must know to build this table: conventions, business rules, model behaviour…"></textarea></label>
           <div class="tagpick">Tags:
             <template x-for="g in s.tags" :key="g.id">
               <label class="pill" :style="table.tag_ids.includes(g.id) ? 'background:'+g.color+';color:#fff' : ''">
@@ -94,50 +94,145 @@
             <em x-show="!s.tags.length">Define tags in the Tags tab first.</em>
           </div>
 
-          <h3>Fields</h3>
-          <div class="fields">
-            <div class="fh"><span>Name</span><span>Type</span><span>Length</span><span>Default</span><span title="Null">Null</span><span>PK</span><span>Uniq</span><span>Idx</span><span>Uns</span><span></span></div>
-            <template x-for="f in table.fields" :key="f.id">
-              <div class="frow">
-                <div class="fr">
-                  <input x-model="f.name" @change="save('fields',f)">
-                  <select x-model="f.type" @change="save('fields',f)"><template x-for="ty in s.types" :key="ty"><option x-text="ty"></option></template></select>
-                  <input x-model="f.length" @change="save('fields',f)" :placeholder="f.type==='decimal'?'10,2':f.type==='string'?'255':''">
-                  <input x-model="f.default" @change="save('fields',f)">
-                  <input type="checkbox" x-model="f.nullable" @change="save('fields',f)">
-                  <input type="checkbox" x-model="f.is_primary" @change="save('fields',f)">
-                  <input type="checkbox" x-model="f.is_unique" @change="save('fields',f)">
-                  <input type="checkbox" x-model="f.is_indexed" @change="save('fields',f)">
-                  <input type="checkbox" x-model="f.is_unsigned" @change="save('fields',f)">
-                  <span><button class="mini" @click="f._open=!f._open" :class="{on:f.ai_instructions||f.description}" title="Description and AI instructions">✎</button>
-                  <button class="mini danger" @click="del('fields',f,'Delete field '+f.name+'?')">✕</button></span>
+          <nav class="subtabs">
+            <button :class="{on: ttab==='fields'}" @click="ttab='fields'">Fields <i x-text="table.fields.length"></i></button>
+            <button :class="{on: ttab==='indexes'}" @click="ttab='indexes'">Indexes &amp; constraints <i x-text="table.constraints.length"></i></button>
+            <button :class="{on: ttab==='records'}" @click="ttab='records'">Default records <i x-text="table.records.length"></i></button>
+            <button :class="{on: ttab==='relations'}" @click="ttab='relations'">Parents &amp; children <i x-text="relsOf(table.id).length"></i></button>
+            <button :class="{on: ttab==='ai'}" @click="ttab='ai'">AI preview</button>
+          </nav>
+
+          <!-- FIELDS -->
+          <div x-show="ttab==='fields'">
+            <p class="hint">Each field can be <b>Required</b> (NOT NULL) or <b>Nullable</b>. <b>✦</b> holds the AI instructions for the field: grey when empty, coloured when it has some. Click it to read or edit. <b>⋯</b> opens more attributes.</p>
+            <div class="fields">
+              <div class="fh"><span>Name</span><span>Type</span><span>Length</span><span>Default</span><span>Value</span><span>PK</span><span>Uniq</span><span>Idx</span><span>Uns</span><span>AI</span><span></span></div>
+              <template x-for="f in table.fields" :key="f.id">
+                <div class="frow">
+                  <div class="fr">
+                    <input x-model="f.name" @change="save('fields',f)">
+                    <select x-model="f.type" @change="save('fields',f)"><template x-for="ty in s.types" :key="ty"><option x-text="ty"></option></template></select>
+                    <input x-model="f.length" @change="save('fields',f)" :placeholder="f.type==='decimal'?'10,2':f.type==='string'?'255':''">
+                    <input x-model="f.default" @change="save('fields',f)">
+                    <select class="reqsel" :class="f.nullable ? 'nullable' : 'required'" :value="f.nullable ? 'null' : 'req'" @change="f.nullable = $event.target.value==='null'; save('fields',f)"><option value="req">Required</option><option value="null">Nullable</option></select>
+                    <input type="checkbox" x-model="f.is_primary" @change="save('fields',f)">
+                    <input type="checkbox" x-model="f.is_unique" @change="save('fields',f)">
+                    <input type="checkbox" x-model="f.is_indexed" @change="save('fields',f)">
+                    <input type="checkbox" x-model="f.is_unsigned" @change="save('fields',f)">
+                    <button class="aiicon" :class="{full: f.ai_instructions}" @click="openAi('fields', f, table.name+'.'+f.name)" title="AI instructions — click to edit">✦</button>
+                    <span><button class="mini" @click="f._open=!f._open" :class="{on: f._open}" title="More attributes">⋯</button><button class="mini danger" @click="del('fields',f,'Delete field '+f.name+'?')">✕</button></span>
+                  </div>
+                  <div class="fx" x-show="f._open">
+                    <label x-show="f.type==='enum'">Enum values (comma separated) <input x-model="f.options" @change="save('fields',f)"></label>
+                    <label>Description <input x-model="f.description" @change="save('fields',f)"></label>
+                    <label>Validation rules (Laravel) <input x-model="f.validation" @change="save('fields',f)" placeholder="required|email|max:190"></label>
+                    <div class="flagrow">
+                      <label class="chk"><input type="checkbox" x-model="f.auto_increment" @change="save('fields',f)"> auto-increment</label>
+                      <label class="chk"><input type="checkbox" x-model="f.is_fillable" @change="save('fields',f)"> mass-assignable</label>
+                      <label class="chk"><input type="checkbox" x-model="f.is_hidden" @change="save('fields',f)"> hidden from arrays / JSON</label>
+                      <label class="chk"><input type="checkbox" x-model="f.is_searchable" @change="save('fields',f)"> searchable</label>
+                      <label class="chk"><input type="checkbox" x-model="f.is_title" @change="save('fields',f)"> record title</label>
+                    </div>
+                  </div>
                 </div>
-                <div class="fx" x-show="f._open">
-                  <label x-show="f.type==='enum'">Enum values (comma separated) <input x-model="f.options" @change="save('fields',f)"></label>
-                  <label>Description <input x-model="f.description" @change="save('fields',f)"></label>
-                  <label class="ai">AI instructions for this field <textarea rows="2" x-model="f.ai_instructions" @change="save('fields',f)" placeholder="e.g. Store money in cents, validate with a regex, generate with faker->…"></textarea></label>
+              </template>
+              <p class="hint pad" x-show="!table.fields.length">No fields yet.</p>
+            </div>
+            <button class="primary" @click="addField()">+ Add field</button>
+          </div>
+
+          <!-- INDEXES -->
+          <div x-show="ttab==='indexes'">
+            <p class="hint">Indexes, unique keys, full-text indexes and check constraints. Single-column keys set on a field appear here in grey. Column order matters in a composite index.</p>
+            <table class="grid idx">
+              <thead><tr><th>Type</th><th>Name</th><th>Columns / expression</th><th>AI</th><th></th></tr></thead>
+              <tbody>
+                <template x-for="d in derivedIdx()" :key="d.key"><tr class="derived"><td x-text="d.kind"></td><td><em>from field flag</em></td><td x-text="d.cols"></td><td></td><td></td></tr></template>
+                <template x-for="c in table.constraints" :key="c.id">
+                  <tr>
+                    <td><select x-model="c.kind" @change="save('constraints',c)"><template x-for="k in ['index','unique','primary','fulltext','check']" :key="k"><option x-text="k"></option></template></select></td>
+                    <td><input x-model="c.name" @change="save('constraints',c)" placeholder="optional"></td>
+                    <td>
+                      <template x-if="c.kind==='check'"><input class="wide" x-model="c.expression" @change="save('constraints',c)" placeholder="e.g. price >= 0"></template>
+                      <template x-if="c.kind!=='check'"><div class="chips">
+                        <template x-for="(col,i) in (c.columns||[])" :key="col"><span class="chip2"><button class="mini" @click="moveIdxCol(c,i,-1)" :disabled="i===0">‹</button><span x-text="col"></span><button class="mini" @click="moveIdxCol(c,i,1)" :disabled="i===(c.columns||[]).length-1">›</button><button class="mini" @click="rmIdxCol(c,col)">✕</button></span></template>
+                        <select @change="addIdxCol(c,$event)"><option value="">+ column…</option><template x-for="n in tcols().filter(n => !(c.columns||[]).includes(n))" :key="n"><option :value="n" x-text="n"></option></template></select>
+                      </div></template>
+                    </td>
+                    <td><button class="aiicon" :class="{full: c.ai_instructions}" @click="openAi('constraints', c, table.name+' '+c.kind)" title="AI instructions — click to edit">✦</button></td>
+                    <td><button class="mini danger" @click="del('constraints',c,'Delete this index / constraint?')">✕</button></td>
+                  </tr>
+                </template>
+              </tbody>
+            </table>
+            <button class="primary" @click="addConstraint()">+ Add index / constraint</button>
+          </div>
+
+          <!-- DEFAULT RECORDS -->
+          <div x-show="ttab==='records'">
+            <p class="hint">Rows created in this table when the database is built. Ideal for lookup tables (statuses, countries, roles). Leave <code>id</code> empty to let the database number it.</p>
+            <div class="recwrap">
+              <table class="grid recs">
+                <thead><tr><template x-for="col in reccols()" :key="col"><th x-text="col"></th></template><th></th></tr></thead>
+                <tbody>
+                  <template x-for="r in table.records" :key="r.id">
+                    <tr><template x-for="col in reccols()" :key="col"><td><input x-model="r.values[col]" @change="saveRecord(r)"></td></template>
+                      <td><button class="mini danger" @click="del('records',r)">✕</button></td></tr>
+                  </template>
+                </tbody>
+              </table>
+            </div>
+            <p class="hint pad" x-show="!table.records.length">No default records.</p>
+            <div class="row"><button class="primary" @click="addRecord()">+ Add row</button><button @click="showPaste=!showPaste">Paste from a spreadsheet…</button></div>
+            <div class="card" x-show="showPaste">
+              <label>Paste rows. The first line must be the column names (tab- or comma-separated, e.g. copied from Excel / Sheets).
+                <textarea rows="6" x-model="pasteText" placeholder="code&#9;name&#10;open&#9;Open&#10;paid&#9;Paid"></textarea></label>
+              <div class="row"><label class="chk"><input type="checkbox" x-model="pasteReplace"> replace the existing records</label><button class="primary" @click="importPaste()">Import</button></div>
+            </div>
+          </div>
+
+          <!-- PARENTS & CHILDREN -->
+          <div x-show="ttab==='relations'">
+            <p class="hint">A <b>parent</b> is a table this one points at (it holds the foreign key). A <b>child</b> is a table that points at this one. Choose the foreign-key column (an existing field, or a new name) and the parent column it references (default: its primary key).</p>
+            <template x-for="grp in relGroups()" :key="grp.side">
+              <div>
+                <h4 x-text="grp.title"></h4>
+                <template x-for="r in grp.rels" :key="r.id">
+                  <div class="card rel2">
+                    <div class="row">
+                      <select x-show="grp.side==='parent'" x-model.number="r.from_table_id" @change="save('relationships',r)"><template x-for="t in s.tables" :key="t.id"><option :value="t.id" x-text="t.name"></option></template></select>
+                      <b x-show="grp.side==='child'" x-text="table.name"></b>
+                      <select x-model="r.type" @change="save('relationships',r)"><option value="one_to_many">has many →</option><option value="one_to_one">has one →</option><option value="many_to_many">⇄ many-to-many</option></select>
+                      <b x-show="grp.side==='parent'" x-text="table.name"></b>
+                      <select x-show="grp.side==='child'" x-model.number="r.to_table_id" @change="save('relationships',r)"><template x-for="t in s.tables" :key="t.id"><option :value="t.id" x-text="t.name"></option></template></select>
+                      <span class="grow"></span><button class="danger" @click="del('relationships',r,'Remove this relationship?')">Remove</button>
+                    </div>
+                    <div class="row" x-show="r.type!=='many_to_many'">
+                      <label>Foreign-key column (in <b x-text="tname(r.to_table_id)"></b>) <input :list="'dlf'+r.id" x-model="r.fk_name" @change="save('relationships',r)" :placeholder="fkDefault(r)"></label>
+                      <datalist :id="'dlf'+r.id"><template x-for="f in fieldsOf(r.to_table_id)" :key="f.id"><option :value="f.name"></option></template></datalist>
+                      <label>References (in <b x-text="tname(r.from_table_id)"></b>) <input :list="'dlp'+r.id" x-model="r.parent_key" @change="save('relationships',r)" placeholder="primary key"></label>
+                      <datalist :id="'dlp'+r.id"><template x-for="f in fieldsOf(r.from_table_id)" :key="f.id"><option :value="f.name"></option></template></datalist>
+                      <label class="chk"><input type="checkbox" x-model="r.nullable" @change="save('relationships',r)"> nullable</label>
+                      <label>On delete <select x-model="r.on_delete" @change="save('relationships',r)"><template x-for="a in actions" :key="a"><option x-text="a"></option></template></select></label>
+                    </div>
+                    <div class="row" x-show="r.type==='many_to_many'"><label>Junction table <input x-model="r.pivot_table" @change="save('relationships',r)" placeholder="auto"></label></div>
+                  </div>
+                </template>
+                <p class="hint" x-show="!grp.rels.length" x-text="grp.empty"></p>
+                <div class="row add">
+                  <select x-model="rnew[grp.side]"><option value="">— choose a table —</option><option value="__new__">+ New table…</option><template x-for="t in s.tables" :key="t.id"><option :value="t.id" x-text="t.name"></option></template></select>
+                  <button class="primary" @click="addRelation(grp.side)" :disabled="!rnew[grp.side]" x-text="grp.side==='parent' ? '+ Add parent' : '+ Add child'"></button>
                 </div>
               </div>
             </template>
           </div>
-          <button @click="addField()">+ Add field</button>
 
-          <h3>Indexes &amp; constraints</h3>
-          <template x-for="c in table.constraints" :key="c.id">
-            <div class="row">
-              <select x-model="c.kind" @change="save('constraints',c)"><template x-for="k in ['index','unique','primary','fulltext','check']"><option x-text="k"></option></template></select>
-              <input x-model="c.name" @change="save('constraints',c)" placeholder="name (optional)">
-              <template x-if="c.kind!=='check'"><input class="wide" :value="(c.columns||[]).join(', ')" @change="c.columns=$event.target.value.split(',').map(x=>x.trim()).filter(Boolean); save('constraints',c)" placeholder="columns, comma separated"></template>
-              <template x-if="c.kind==='check'"><input class="wide" x-model="c.expression" @change="save('constraints',c)" placeholder="expression, e.g. price >= 0"></template>
-              <input class="wide" x-model="c.ai_instructions" @change="save('constraints',c)" placeholder="AI instructions">
-              <button class="danger" @click="del('constraints',c,'Delete this constraint?')">✕</button>
-            </div>
-          </template>
-          <button @click="addConstraint()">+ Add index / constraint</button>
-
-          <h3>Relationships of this table</h3>
-          <template x-for="r in relsOf(table.id)" :key="r.id"><div class="rel" x-text="relText(r)"></div></template>
-          <em x-show="!relsOf(table.id).length">None yet — define them in the Relationships tab.</em>
+          <!-- AI PREVIEW -->
+          <div x-show="ttab==='ai'">
+            <div class="row"><button @click="loadTableAi(table.id)">Refresh</button><button class="primary" @click="copyTableAi()">Copy</button>
+              <span class="hint">Everything the AI will be told about this table: project notes, columns, field instructions, indexes, relationships, default records and the scenarios that use it.</span></div>
+            <textarea class="md" readonly x-model="tableAi"></textarea>
+          </div>
         </div>
         </template>
       </section>
@@ -261,6 +356,13 @@
   </div>
   </template>
 
+  <!-- AI instructions editor: opened by the ✦ icons -->
+  <template x-if="aiEdit"><div class="modalback" @click.self="closeAi()" @keydown.escape.window="closeAi()">
+    <div class="modal"><h3>AI instructions <small x-text="aiEdit.title"></small></h3>
+      <textarea rows="10" x-model="aiEdit.obj.ai_instructions" x-init="$nextTick(() => $el.focus())" placeholder="Tell the AI anything it needs to build this correctly: format, generation rules, business meaning, edge cases…"></textarea>
+      <div class="row"><button class="primary" @click="closeAi()">Done</button><button @click="aiEdit.obj.ai_instructions = ''">Clear</button><span class="hint">Saved when you press Done or click outside.</span></div></div>
+  </div></template>
+
   <!-- GRAPH -->
   <div class="graph" x-show="graphOpen" x-cloak x-ref="graphBox">
     <div class="gbar">
@@ -352,10 +454,10 @@
           <template x-if="ptable"><div>
             <p class="hint" x-show="!ptable.fields.length">No fields yet.</p>
             <template x-for="f in ptable.fields" :key="f.id"><div class="fcard">
-              <div class="fl"><b x-text="f.name"></b><small x-text="fieldType(f)"></small><span x-text="fieldFlags(f)"></span></div>
+              <div class="fl"><b x-text="f.name"></b><small x-text="fieldType(f)"></small><em class="req" x-text="f.nullable ? 'nullable' : 'required'"></em><span x-text="fieldFlags(f)"></span>
+                <button class="aiicon" :class="{full: f.ai_instructions}" @click="f._show = !f._show" title="AI instructions — click to show"><span>✦</span></button></div>
               <p class="desc pre" x-show="f.description" x-text="f.description"></p>
-              <p class="ai pre" x-show="f.ai_instructions"><em>AI:</em> <span x-text="f.ai_instructions"></span></p>
-              <p class="hint" x-show="!f.ai_instructions">No AI instructions.</p>
+              <p class="ai pre" x-show="f._show"><em>AI:</em> <span x-text="f.ai_instructions || 'No AI instructions for this field.'"></span></p>
             </div></template>
           </div></template>
           <p class="desc" x-show="!ptable">A junction table has no designed fields; its columns are the two foreign keys.</p>

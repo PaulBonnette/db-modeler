@@ -58,6 +58,14 @@ class ProjectController extends Controller
         )];
     }
 
+    /** Everything the AI will be told about one table: its fields, indexes, relationships, seed data and the scenarios that touch it. */
+    public function tableInstructions(Project $project, int $table)
+    {
+        abort_unless($project->tables()->whereKey($table)->exists(), 404);
+
+        return ['markdown' => InstructionGenerator::forTable(StateBuilder::build($project), $table)];
+    }
+
     private function rules(Request $request, bool $partial = false): array
     {
         return $request->validate([

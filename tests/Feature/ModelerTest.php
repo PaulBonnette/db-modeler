@@ -155,4 +155,37 @@ class ModelerTest extends TestCase
         $this->api('POST', "projects/$other/positions", ['positions' => [['id' => $a, 'x' => 99, 'y' => 99]]])->assertNoContent();
         $this->assertEquals(10.4, collect($this->state()['tables'])->firstWhere('id', $a)['pos_x'], 'another project cannot move my tables');
     }
+
+    public function test_field_attributes_default_records_and_parent_key(): void
+    {
+        $tag = $this->make('tags', ['name' => 'core']);
+        $status = $this->make('tables', ['name' => 'statuses', 'tag_ids' => [$tag]]);
+        $order = $this->make('tables', ['name' => 'orders', 'tag_ids' => [$tag]]);
+        $this->make('fields', ['table_id' => $status, 'name' => 'code', 'type' => 'string', 'length' => '10', 'is_unique' => true, 'is_title' => true, 'is_searchable' => true, 'validation' => 'required|alpha_dash', 'ai_instructions' => 'lowercase']);
+        $this->make('fields', ['table_id' => $status, 'name' => 'secret', 'type' => 'string', 'nullable' => true, 'is_hidden' => true, 'is_fillable' => false]);
+        $this->make('relationships', ['from_table_id' => $status, 'to_table_id' => $order, 'type' => 'one_to_many', 'fk_name' => 'status_code', 'parent_key' => 'code', 'on_delete' => 'restrict', 'on_update' => 'cascade']);
+
+        $this->make('records', ['table_id' => $status, 'values' => ['code' => 'open']]);
+        $this->api('POST', "projects/{$this->p}/tables/$status/records/import", ['rows' => [['code' => 'paid'], ['code' => 'void']]])->assertCreated()->assertJsonPath('count', 2);
+        $this->api('POST', "projects/{$this->p}/records", ['table_id' => $status, 'values' => ['code' => ['nested']]])->assertJsonValidationErrors('values');
+        $this->api('POST', "projects/{$this->p}/records", ['table_id' => $status, 'values' => ['bad name' => 'x']])->assertJsonValidationErrors('values');
+        $recs = $this->state()['tables'][1]['records'];   // statuses sorts after orders
+        $this->assertSame(['open', 'paid', 'void'], array_column(array_column($recs, 'values'), 'code'));
+        $this->api('PUT', "projects/{$this->p}/records/{$recs[0]['id']}", ['values' => ['code' => 'opened']])->assertOk();
+
+        // the foreign key takes the type of the referenced column, and points at it
+        $n = collect($this->api('GET', "projects/{$this->p}/normalized")->json('tables'))->firstWhere('name', 'orders');
+        $fk = collect($n['columns'])->firstWhere('name', 'status_code');
+        $this->assertSame('string', $fk['type']);
+        $this->assertSame('statuses.code', $fk['references']);
+
+        // the per-table preview has everything: attributes, validation, field AI notes, relationship, seed rows
+        $md = $this->api('GET', "projects/{$this->p}/tables/$status/instructions")->assertOk()->json('markdown');
+        foreach (['`statuses`', 'record title', 'searchable', 'rules: `required\\|alpha_dash`', 'hidden from arrays/JSON', 'not mass-assignable', 'lowercase', 'has many `orders` via `orders.status_code`', 'Default records', '| opened |', '| void |'] as $needle) {
+            $this->assertStringContainsString($needle, $md);
+        }
+        $this->api('GET', "projects/{$this->p}/tables/999999/instructions")->assertNotFound();
+        $full = $this->api('GET', "projects/{$this->p}/instructions")->json('markdown');
+        $this->assertStringContainsString('Default records', $full);
+    }
 }

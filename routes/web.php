@@ -28,7 +28,9 @@ Route::prefix(config('ai-db-modeler.prefix'))
             Route::get('projects/{project}/instructions', [ProjectController::class, 'instructions']);
 
             Route::post('projects/{project}/positions', [ResourceController::class, 'positions']);
-            $res = 'tags|tables|fields|constraints|relationships|scenarios|steps';
+            Route::post('projects/{project}/tables/{table}/records/import', [ResourceController::class, 'importRecords']);
+            Route::get('projects/{project}/tables/{table}/instructions', [ProjectController::class, 'tableInstructions']);
+            $res = 'tags|tables|fields|constraints|relationships|scenarios|steps|records';
             Route::post('projects/{project}/scenarios/{scenario}/reorder', [ResourceController::class, 'reorder']);
             Route::post('projects/{project}/{resource}', [ResourceController::class, 'store'])->where('resource', $res);
             Route::put('projects/{project}/{resource}/{id}', [ResourceController::class, 'update'])->where('resource', $res);

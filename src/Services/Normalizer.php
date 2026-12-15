@@ -42,6 +42,10 @@ class Normalizer
                 continue;
             }
             [$pkName, $pkType] = self::primaryKey($nodes[$parent['id']]);
+            if ($r['type'] !== 'many_to_many' && filled($r['parent_key'] ?? null)) {
+                $pf = collect($parent['fields'])->firstWhere('name', $r['parent_key']);
+                [$pkName, $pkType] = $pf ? [$pf['name'], $pf['type']] : [$r['parent_key'], $pkType];
+            }
             $fkType = self::fkType($pkType);
 
             if ($r['type'] === 'many_to_many') {

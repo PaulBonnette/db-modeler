@@ -12,7 +12,8 @@ class Field extends Model
     protected $guarded = ['id'];
     protected $casts = [
         'nullable' => 'boolean', 'is_unsigned' => 'boolean', 'is_primary' => 'boolean',
-        'is_unique' => 'boolean', 'is_indexed' => 'boolean',
+        'is_unique' => 'boolean', 'is_indexed' => 'boolean', 'auto_increment' => 'boolean', 'is_hidden' => 'boolean',
+        'is_fillable' => 'boolean', 'is_searchable' => 'boolean', 'is_title' => 'boolean',
     ];
 
     public function table(): BelongsTo { return $this->belongsTo(DesignTable::class, 'table_id'); }

@@ -16,6 +16,7 @@ class DesignTable extends Model
 
     public function scopeInProject(Builder $q, int $project): Builder { return $q->where('project_id', $project); }
     public function fields(): HasMany { return $this->hasMany(Field::class, 'table_id')->orderBy('sort')->orderBy('id'); }
+    public function records(): HasMany { return $this->hasMany(DefaultRecord::class, 'table_id')->orderBy('sort')->orderBy('id'); }
     public function constraints(): HasMany { return $this->hasMany(Constraint::class, 'table_id')->orderBy('id'); }
     public function tags(): BelongsToMany { return $this->belongsToMany(Tag::class, 'adm_table_tag', 'table_id', 'tag_id'); }
 }
