@@ -544,6 +544,14 @@ function modeler() { return {
     return ids;
   },
   redraw() { if (G) { G.fx = this.fxList(); G.setView(this.gmode, this.gtags, this.hlSet()); if (G.fitted) G.fit(); G.draw(); G.pruneSelection(); } },
+  /** Every scenario step that involves the selected table: what it has to be able to do. */
+  tscen(tid) {
+    const id = tid ?? this.psel?.id; if (id == null) return [];
+    return this.s.scenarios.map(sc => ({id: sc.id, name: sc.name, steps: sc.steps.map((st, i) => ({i, title: st.title, description: st.description, effect: st.tables.find(t => t.id === id)?.effect || '', has: st.tables.some(t => t.id === id)})).filter(x => x.has)})).filter(sc => sc.steps.length);
+  },
+  tscenCount(tid) { return this.tscen(tid).reduce((n, sc) => n + sc.steps.length, 0); },
+  /** Play one step of a scenario from the table's Scenarios tab: highlight, animate, and keep the table selected. */
+  playStep(scId, i) { this.gscen = scId; this.gstep = i; this.redraw(); this.scenFocus(); },
   startScenario() { this.gstep = this.gscen ? 0 : -1; this.redraw(); this.scenFocus(); },
   stopScenario() { this.gscen = 0; this.gstep = -1; this.redraw(); },
   /** Slide the view to the tables of the current step. */

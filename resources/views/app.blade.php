@@ -99,6 +99,7 @@
             <button :class="{on: ttab==='indexes'}" @click="ttab='indexes'">Indexes &amp; constraints <i x-text="table.constraints.length"></i></button>
             <button :class="{on: ttab==='records'}" @click="ttab='records'">Default records <i x-text="table.records.length"></i></button>
             <button :class="{on: ttab==='relations'}" @click="ttab='relations'">Parents &amp; children <i x-text="relsOf(table.id).length"></i></button>
+            <button :class="{on: ttab==='scen'}" @click="ttab='scen'">Scenarios <i x-text="tscenCount(table.id)"></i></button>
             <button :class="{on: ttab==='notes'}" @click="ttab='notes'">Notes <i x-show="table.notes" x-text="'●'"></i></button>
             <button :class="{on: ttab==='ai'}" @click="ttab='ai'">AI preview</button>
           </nav>
@@ -224,6 +225,17 @@
                   <select x-model="rnew[grp.side]"><option value="">— choose a table —</option><option value="__new__">+ New table…</option><template x-for="t in s.tables" :key="t.id"><option :value="t.id" x-text="t.name"></option></template></select>
                   <button class="primary" @click="addRelation(grp.side)" :disabled="!rnew[grp.side]" x-text="grp.side==='parent' ? '+ Add parent' : '+ Add child'"></button>
                 </div>
+              </div>
+            </template>
+          </div>
+
+          <!-- SCENARIOS: what this table has to be able to do -->
+          <div x-show="ttab==='scen'">
+            <p class="hint">Every scenario step that involves this table: what it must be able to do once the database is in use. These become the tests. Edit them in the Scenarios tab.</p>
+            <p class="hint pad" x-show="!tscen(table.id).length">No scenario step uses this table yet.</p>
+            <template x-for="sc in tscen(table.id)" :key="sc.id">
+              <div class="card"><b x-text="sc.name"></b>
+                <template x-for="st in sc.steps" :key="st.i"><div class="srow"><em x-text="'Step '+(st.i+1)"></em> <b x-text="st.title"></b><p class="hint" x-text="st.description"></p><p x-show="st.effect" x-text="'Effect on this table: '+st.effect"></p></div></template>
               </div>
             </template>
           </div>
@@ -489,6 +501,7 @@
           <button :class="{on: ptab==='ai'}" @click="ptab='ai'">AI instructions</button>
           <button :class="{on: ptab==='parents'}" @click="ptab='parents'">Parents <i x-text="pparents.length"></i></button>
           <button :class="{on: ptab==='children'}" @click="ptab='children'">Children <i x-text="pchildren.length"></i></button>
+          <button :class="{on: ptab==='scen'}" @click="ptab='scen'">Scenarios <i x-text="tscenCount()"></i></button>
         </div>
         <div class="tbody" x-show="ptab==='info'">
           <div class="ttags"><span class="hint">Tags — click to filter / unfilter:</span>
@@ -520,6 +533,18 @@
         <div class="tbody" x-show="ptab==='parents'">
           <p class="hint" x-show="!pparents.length">No parents: this table does not point at any other table.</p>
           <template x-for="p in pparents" :key="p.id+p.text"><button class="link" @click="goto(p.id)"><span class="lname"><b x-text="p.name"></b><span class="dots"><template x-for="t in p.tags" :key="t"><i :style="'background:'+tagColor(t)"></i></template></span></span><small x-text="p.text"></small></button></template>
+        </div>
+        <div class="tbody" x-show="ptab==='scen'">
+          <p class="hint" x-show="!tscen().length">No scenario step uses this table yet. Add it to a step in the Scenarios tab.</p>
+          <p class="hint" x-show="tscen().length">What this table must be able to do, from every scenario. Click a step to play it.</p>
+          <template x-for="sc in tscen()" :key="sc.id">
+            <div class="tsc"><div class="tsch"><b x-text="sc.name"></b><small x-text="sc.steps.length+' step'+(sc.steps.length>1?'s':'')"></small></div>
+              <template x-for="st in sc.steps" :key="st.i">
+                <button class="link tstep" :class="{on: gscen===sc.id && gstep===st.i}" @click="playStep(sc.id, st.i)">
+                  <span class="lname"><em x-text="'step '+(st.i+1)"></em><b x-text="st.title"></b></span>
+                  <small class="pre" x-text="st.effect || st.description"></small></button>
+              </template></div>
+          </template>
         </div>
         <div class="tbody" x-show="ptab==='children'">
           <p class="hint" x-show="!pchildren.length">No children: no other table points at this one.</p>
