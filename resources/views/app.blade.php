@@ -285,7 +285,6 @@
         <label>Controls
           <select x-model="gcontrol" @change="gcontrol=$event.target.value; setControl(); $event.target.blur()"><template x-for="c in schemes" :key="c.id"><option :value="c.id" x-text="c.label"></option></template></select></label>
         <label title="Sensitivity">Speed <input type="range" min="0.3" max="3" step="0.1" x-model="gsens" @input="gsens=$event.target.value; setControl()" @change="$event.target.blur()"></label>
-        <label class="chk" x-show="gmode==='3d'"><input type="checkbox" x-model="ginvert" @change="ginvert=$event.target.checked; setControl(); $event.target.blur()"> invert Y</label>
         <span class="hint" x-text="controlHint()"></span>
         <span class="hint status" x-show="gstatus" x-text="gstatus"></span>
       </span>

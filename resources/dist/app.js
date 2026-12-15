@@ -18,7 +18,7 @@ const CONTROL_SCHEMES = {
   },
   keyboard: {
     label: 'Keyboard',
-    hint: () => 'Arrow keys rotate · W A S D pan · Q / E zoom out / in · R reset view · [ ] previous / next scenario step',
+    hint: () => '← → orbit around the tables · ↑ ↓ zoom · W A S D move up / left / down / right · R reset view · [ ] previous / next scenario step',
     start(g) {
       const down = new Set(), once = {'r': 'reset', '[': 'prev', ']': 'next', 'm': 'toggle'};
       const kd = e => {
@@ -32,14 +32,14 @@ const CONTROL_SCHEMES = {
       addEventListener('keydown', kd); addEventListener('keyup', ku); addEventListener('blur', clear);
       const stopTick = g.tick(dt => {
         const h = (a, b) => (down.has(a) ? 1 : 0) - (down.has(b) ? 1 : 0);
-        return g.nav(dt, {rx: h('ArrowRight', 'ArrowLeft'), ry: h('ArrowDown', 'ArrowUp'), px: h('a', 'd'), py: h('w', 's'), z: h('e', 'q') + h('+', '-') + h('=', '-')});
+        return g.nav(dt, {rx: h('ArrowRight', 'ArrowLeft'), px: h('a', 'd'), py: h('w', 's'), z: h('ArrowUp', 'ArrowDown') + h('e', 'q') + h('+', '-') + h('=', '-')});
       });
       return () => { removeEventListener('keydown', kd); removeEventListener('keyup', ku); removeEventListener('blur', clear); stopTick(); };
     },
   },
   gamepad: {
     label: 'Game controller (EasySMX / Xbox-style)',
-    hint: () => 'Right stick rotate · left stick pan · RT / LT zoom in / out · A reset view · LB / RB previous / next step · Y 2D ⇄ 3D',
+    hint: () => 'Left stick move up / down / left / right · right stick ← → orbit, ↑ ↓ zoom · RT / LT zoom in / out · A reset view · LB / RB previous / next step · Y 2D ⇄ 3D',
     start(g) {
       const DEAD = .15, dz = v => Math.abs(v) < DEAD ? 0 : Math.sign(v) * (Math.abs(v) - DEAD) / (1 - DEAD);
       let prev = [], label = null;
@@ -55,13 +55,14 @@ const CONTROL_SCHEMES = {
         const b = i => p.buttons[i]?.value ?? 0, ax = i => dz(p.axes[i] ?? 0);
         const names = {0: 'reset', 4: 'prev', 5: 'next', 3: 'toggle'};
         Object.entries(names).forEach(([i, a]) => { const on = b(+i) > .5; if (on && !prev[i]) g.cb.action(a); prev[i] = on; });
-        return g.nav(dt, {px: -ax(0), py: -ax(1), rx: ax(2), ry: ax(3), z: b(7) - b(6) + (b(12) ? 1 : 0) - (b(13) ? 1 : 0)});
+        return g.nav(dt, {px: -ax(0), py: -ax(1), rx: ax(2), z: -ax(3) + b(7) - b(6) + (b(12) ? 1 : 0) - (b(13) ? 1 : 0)});
       });
       return () => { removeEventListener('gamepadconnected', onConn); removeEventListener('gamepaddisconnected', onConn); stopTick(); g.cb.status(''); };
     },
   },
 };
 
+const PITCH_MIN = .25, PITCH_MAX = .9; // 3D tilt stays in this range: never edge-on, never upside down
 let G = null; // the graph lives outside Alpine so it is not wrapped in reactive proxies
 
 const SAVE = {
@@ -329,11 +330,11 @@ class Graph {
     }
     return () => this.tickers.delete(fn);
   }
-  /** Move the camera by stick/key amounts in -1..1: rx/ry rotate (3D), px/py pan, z zoom. Returns true if anything moved. */
+  /** Move the camera by stick/key amounts in -1..1: rx orbits around the tables (3D), px/py move, z zooms. The tilt never changes, so tables stay upright. */
   nav(dt, v) {
     const c = this.cam, k = this.opts.sens;
-    if (!(v.rx || v.ry || v.px || v.py || v.z)) return false;
-    if (this.mode === '3d') { c.yaw += (v.rx || 0) * dt * 2.2 * k; c.pitch = Math.max(-1.45, Math.min(1.45, c.pitch + (v.ry || 0) * dt * 2.2 * k * (this.opts.invert ? -1 : 1))); }
+    if (!(v.rx || v.px || v.py || v.z)) return false;
+    if (this.mode === '3d') c.yaw += (v.rx || 0) * dt * 1.6 * k;
     c.px += (v.px || 0) * dt * 600 * k; c.py += (v.py || 0) * dt * 600 * k;
     c.zoom = Math.max(.15, Math.min(4, c.zoom * Math.exp((v.z || 0) * dt * 1.5 * k)));
     return true;
@@ -396,13 +397,15 @@ class Graph {
     this.inst.forEach(i => i.z = this.mode === '3d' ? (this.layers.indexOf(i.tag) - (L - 1) / 2) * gap : 0);
     const vn = this.inst.map(i => i.n);
     this.cx = vn.length ? vn.reduce((s, n) => s + n.x, 0) / vn.length : 0; this.cy = vn.length ? vn.reduce((s, n) => s + n.y, 0) / vn.length : 0;
+    this.R = Math.max(300, ...this.inst.map(i => Math.hypot(i.n.x - this.cx, i.n.y - this.cy, i.z) + Math.hypot(i.n.w, i.n.h) / 2));
+    this.dist = Math.max(1500, this.R * 2.4 + 300); // camera is always well outside the scene, so close-ups can't blow up
     this.dirty = false;
   }
   proj(x, y, z) {
     const c = this.cam; x -= this.cx; y -= this.cy;
     if (this.mode === '2d') return {x: this.W / 2 + c.px + x * c.zoom, y: this.H / 2 + c.py + y * c.zoom, s: c.zoom, d: 0};
     const cy = Math.cos(c.yaw), sy = Math.sin(c.yaw), cp = Math.cos(c.pitch), sp = Math.sin(c.pitch);
-    const X = x * cy + z * sy, Z = -x * sy + z * cy, Y = y * cp - Z * sp, Z2 = y * sp + Z * cp, s = 1500 / (1500 + Z2) * c.zoom;
+    const X = x * cy + z * sy, Z = -x * sy + z * cy, Y = y * cp - Z * sp, Z2 = y * sp + Z * cp, s = this.dist / Math.max(this.dist * .3, this.dist + Z2) * c.zoom;
     return {x: this.W / 2 + c.px + X * s, y: this.H / 2 + c.py + Y * s, s, d: Z2};
   }
   color(i) { return this.tags.find(t => t.id === i.tag)?.color || '#64748b'; }
@@ -413,9 +416,11 @@ class Graph {
     const ctx = this.ctx; ctx.clearRect(0, 0, this.W, this.H);
     const hl = this.hl, dim = n => hl && !hl.has(n.id), three = this.mode === '3d';
     this.inst.forEach(i => { i.p = this.proj(i.n.x, i.n.y, i.z); });
+    if (!Number.isFinite(this.dist)) return;
 
     if (three) this.layers.forEach(t => { // layer planes, far to near
       const z = (this.layers.indexOf(t) - (this.layers.length - 1) / 2) * 300, vs = this.inst.filter(i => i.tag === t).map(i => i.n);
+      if (!vs.length) return;
       const x0 = Math.min(...vs.map(n => n.x - n.w)) - 60, x1 = Math.max(...vs.map(n => n.x + n.w)) + 60, y0 = Math.min(...vs.map(n => n.y - n.h)) - 60, y1 = Math.max(...vs.map(n => n.y + n.h)) + 60;
       const q = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map(([x, y]) => this.proj(x, y, z)), col = this.tags.find(g => g.id === t)?.color || '#64748b';
       ctx.beginPath(); q.forEach((p, k) => k ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)); ctx.closePath();
@@ -434,13 +439,18 @@ class Graph {
       const A = by.get(e.a), B = by.get(e.b); if (!A || !B) return;
       let best = [A[0], B[0]], bd = 1e9; A.forEach(a => B.forEach(b => { const d = Math.abs(a.z - b.z); if (d < bd) { bd = d; best = [a, b]; } }));
       const [a, b] = best, on = hl && hl.has(e.a) && hl.has(e.b);
+      if (!this.visible(a) && !this.visible(b)) return;
       ctx.globalAlpha = hl ? (on ? 1 : .12) : .75; ctx.strokeStyle = on ? '#f59e0b' : '#94a3b8'; ctx.lineWidth = on ? 3 : 1.5;
       const pa = this.edgePt(a, b.p), pb = this.edgePt(b, a.p);
       ctx.beginPath(); ctx.moveTo(pa.x, pa.y); ctx.lineTo(pb.x, pb.y); ctx.stroke();
       ctx.fillStyle = ctx.strokeStyle; if (e.arrowB) this.arrow(pb, pa); if (e.arrowA) this.arrow(pa, pb); ctx.globalAlpha = 1;
     });
 
-    [...this.inst].sort((p, q) => q.p.d - p.p.d).forEach(i => this.box(i, dim(i.n), hl && hl.has(i.n.id)));
+    [...this.inst].sort((p, q) => q.p.d - p.p.d).forEach(i => { if (this.visible(i)) this.box(i, dim(i.n), hl && hl.has(i.n.id)); });
+  }
+  visible(i) { // off screen or huge: don't draw (huge boxes are what freezes the browser)
+    const r = this.rect(i);
+    return r.w < 3000 && r.h < 3000 && r.x + r.w > -50 && r.y + r.h > -50 && r.x < this.W + 50 && r.y < this.H + 50;
   }
   rect(i) { const w = i.n.w * i.p.s, h = i.n.h * i.p.s; return {x: i.p.x - w / 2, y: i.p.y - h / 2, w, h}; }
   edgePt(i, to) { // where the line leaves the box
@@ -478,7 +488,7 @@ class Graph {
       const c = this.cam;
       if (st.node && this.mode === '2d' && !st.pan) { st.node.x += dx / c.zoom; st.node.y += dy / c.zoom; st.node.drag = true; }
       else if (!this.mouseCam) { /* camera is driven by the chosen control scheme */ }
-      else if (this.mode === '3d' && !st.pan) { c.yaw += dx * .008; c.pitch = Math.max(-1.45, Math.min(1.45, c.pitch + dy * .008)); }
+      else if (this.mode === '3d' && !st.pan) { c.yaw += dx * .008; c.pitch = Math.max(PITCH_MIN, Math.min(PITCH_MAX, c.pitch + dy * .006)); }
       else { c.px += dx; c.py += dy; }
       this.draw();
     });
