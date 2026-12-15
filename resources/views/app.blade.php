@@ -436,6 +436,43 @@
     </div>
 <canvas x-ref="cv"></canvas>
       <div class="rcol">
+      <!-- no table selected: statistics of the selected tag, or of the whole database -->
+      <template x-if="!psel"><div class="tpanel stats">
+        <template x-if="ptag"><div class="tbody sbody">
+          <div class="thead"><i class="dot" :style="'background:'+ptag.color"></i><b x-text="ptag.name"></b><small>tag</small><span class="grow"></span>
+            <button class="mini" title="Deselect the tag" x-show="!g2d" @click="deselectTag()">✕</button></div>
+          <p class="desc" x-show="ptag.description" x-text="ptag.description"></p>
+          <template x-for="st in [tagStats(ptag.id)]" :key="ptag.id">
+            <div>
+              <div class="kv"><template x-for="r in st.rows" :key="r[0]"><div><b x-text="r[1]"></b><span x-text="r[0]"></span></div></template></div>
+              <h5>Tables <i x-text="st.tables.length"></i> <small class="hint">click to select</small></h5>
+              <div class="lst"><template x-for="t in st.tables" :key="t.id"><button class="link" @click="goto(t.id)"><span x-text="t.name"></span><small x-text="t.info"></small></button></template></div>
+              <h5 x-show="st.links.length">Connections to other tags</h5>
+              <div class="lst"><template x-for="l in st.links" :key="l.id"><button class="link" @click="selectTagClick(l.id)"><span class="dot" :style="'background:'+l.color"></span><span x-text="l.name"></span><small x-text="l.n+' relationship'+(l.n>1?'s':'')"></small></button></template></div>
+              <h5 x-show="st.scen.length">Scenarios <i x-text="st.scen.length"></i></h5>
+              <div class="lst"><template x-for="c in st.scen" :key="c.id"><div class="li"><span x-text="c.name"></span><small x-text="c.steps+' steps'"></small></div></template></div>
+            </div>
+          </template>
+        </div></template>
+        <template x-if="!ptag"><div class="tbody sbody">
+          <div class="thead"><b x-text="s.project?.name || 'Database'"></b><small>database</small></div>
+          <p class="desc" x-show="s.project?.description" x-text="s.project?.description"></p>
+          <template x-for="st in [dbStats()]" :key="1">
+            <div>
+              <div class="kv"><template x-for="r in st.rows" :key="r[0]"><div><b x-text="r[1]"></b><span x-text="r[0]"></span></div></template></div>
+              <h5>Design coverage</h5>
+              <div class="lst"><template x-for="r in st.cover" :key="r[0]"><div class="li"><span x-text="r[0]"></span><div class="bar"><i :style="'width:'+r[1]+'%'"></i></div><small x-text="r[1]+'%'"></small></div></template></div>
+              <h5>Tables per tag <small class="hint">click to select</small></h5>
+              <div class="lst"><template x-for="g in st.tags" :key="g.id"><button class="link" @click="selectTagClick(g.id)"><span class="dot" :style="'background:'+g.color"></span><span x-text="g.name"></span><small x-text="g.n+' tables'"></small></button></template></div>
+              <h5 x-show="st.busy.length">Most connected tables</h5>
+              <div class="lst"><template x-for="t in st.busy" :key="t.id"><button class="link" @click="goto(t.id)"><span x-text="t.name"></span><small x-text="t.n+' relationships'"></small></button></template></div>
+              <h5 x-show="st.loose.length">Tables with no relationships</h5>
+              <div class="lst"><template x-for="t in st.loose" :key="t.id"><button class="link" @click="goto(t.id)"><span x-text="t.name"></span></button></template></div>
+              <p class="hint pad">Click a table to see its details, or a tag tab to see that tag.</p>
+            </div>
+          </template>
+        </div></template>
+      </div></template>
       <template x-if="psel"><div class="tpanel">
         <div class="thead"><b x-text="psel.name"></b><small x-show="psel.junction">junction table</small><span class="grow"></span>
           <button class="mini" title="Deselect" @click="clearSel()">✕</button></div>

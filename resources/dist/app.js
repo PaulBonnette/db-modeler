@@ -167,7 +167,7 @@ function modeler() { return {
   nt: {name:'', color:'#3b82f6', description:''}, ntable: '', nscen: '', tid: null, sid: null,
   norm: {tables:[], edges:[]}, normAll: false, normTags: [],
   ai: '', aiSchema: true, aiTests: true, aiTags: [],
-  graphOpen: false, gstatus: '', gtagName: '', psel: null, ptab: 'info', ptable: null, pparents: [], pchildren: [], sedge: '', gcontrol: localStorage.getItem('adm.control2') || 'mouse', gsens: +(localStorage.getItem('adm.sens') || 1), ginvert: localStorage.getItem('adm.invert') === '1',
+  graphOpen: false, ptag: null, gstatus: '', gtagName: '', psel: null, ptab: 'info', ptable: null, pparents: [], pchildren: [], sedge: '', gcontrol: localStorage.getItem('adm.control2') || 'mouse', gsens: +(localStorage.getItem('adm.sens') || 1), ginvert: localStorage.getItem('adm.invert') === '1',
   km: mergeKeymap(null), kmOpen: false, kmTab: 'keyboard', padInfo: '', kmDirty: false, kmLoaded: false, capture: null, // key map
   schemes: Object.entries(CONTROL_SCHEMES).map(([id, c]) => ({id, label: c.label})), gmode: '3d', g2d: false, g2dSaved: [], gnorm: false, gcols: true, gtags: [], gscen: 0, gstep: -1, ginfo: '',
 
@@ -551,8 +551,43 @@ function modeler() { return {
       st.tables.map(t => `<li class="${t.id === this.psel?.id ? 'me' : ''}"><b>${esc(this.tname(t.id))}</b>${t.effect ? ': ' + esc(t.effect) : ''}</li>`).join('') + '</ul>';
   },
   tagFocus(d) { G?.focusTag(d); },
+  /** Numbers about the whole design, for the side panel when nothing is selected. */
+  dbStats() {
+    const s = this.s, T = s.tables, R = s.relationships, pct = (a, b) => b ? Math.round(100 * a / b) : 0;
+    const fields = T.reduce((n, t) => n + t.fields.length, 0), deg = new Map(T.map(t => [t.id, 0]));
+    R.forEach(r => { deg.set(r.from_table_id, (deg.get(r.from_table_id) || 0) + 1); deg.set(r.to_table_id, (deg.get(r.to_table_id) || 0) + 1); });
+    const parents = new Set(R.filter(r => r.type !== 'many_to_many').map(r => r.to_table_id));
+    const byType = ty => R.filter(r => r.type === ty).length;
+    const aiF = T.reduce((n, t) => n + t.fields.filter(f => f.ai_instructions).length, 0);
+    return {
+      rows: [['tables', T.length], ['fields', fields], ['relationships', R.length], ['indexes & constraints', T.reduce((n, t) => n + t.constraints.length, 0)],
+             ['tags', s.tags.length], ['scenarios', s.scenarios.length], ['default records', T.reduce((n, t) => n + t.records.length, 0)],
+             ['top-level tables (no parents)', T.filter(t => !parents.has(t.id)).length], ['one-to-many', byType('one_to_many')], ['one-to-one', byType('one_to_one')], ['many-to-many', byType('many_to_many')]],
+      cover: [['Tables with a description', pct(T.filter(t => t.description).length, T.length)], ['Tables with AI instructions', pct(T.filter(t => t.ai_instructions).length, T.length)],
+              ['Fields with AI instructions', pct(aiF, fields)], ['Tables used in a scenario', pct(new Set(s.scenarios.flatMap(c => c.steps.flatMap(st => st.tables.map(x => x.id)))).size, T.length)]],
+      tags: s.tags.map(g => ({id: g.id, name: g.name, color: g.color, n: T.filter(t => t.tag_ids.includes(g.id)).length})),
+      busy: [...T].sort((a, b) => deg.get(b.id) - deg.get(a.id)).filter(t => deg.get(t.id) > 0).slice(0, 5).map(t => ({id: t.id, name: t.name, n: deg.get(t.id)})),
+      loose: T.filter(t => !deg.get(t.id)).slice(0, 12).map(t => ({id: t.id, name: t.name})),
+    };
+  },
+  /** Numbers about one tag. */
+  tagStats(id) {
+    const s = this.s, T = s.tables.filter(t => t.tag_ids.includes(id)), ids = new Set(T.map(t => t.id));
+    const inside = s.relationships.filter(r => ids.has(r.from_table_id) && ids.has(r.to_table_id));
+    const cross = s.relationships.filter(r => ids.has(r.from_table_id) !== ids.has(r.to_table_id)), other = new Map();
+    cross.forEach(r => { const o = s.tables.find(t => t.id === (ids.has(r.from_table_id) ? r.to_table_id : r.from_table_id)); (o?.tag_ids || []).filter(g => g !== id).forEach(g => other.set(g, (other.get(g) || 0) + 1)); });
+    const sc = s.scenarios.filter(c => c.tag_ids.includes(id));
+    return {
+      rows: [['tables', T.length], ['fields', T.reduce((n, t) => n + t.fields.length, 0)], ['relationships inside', inside.length], ['relationships to other tags', cross.length],
+             ['indexes & constraints', T.reduce((n, t) => n + t.constraints.length, 0)], ['default records', T.reduce((n, t) => n + t.records.length, 0)], ['scenarios', sc.length],
+             ['tables also in other tags', T.filter(t => t.tag_ids.length > 1).length]],
+      tables: T.map(t => ({id: t.id, name: t.name, info: t.fields.length + ' fields' + (t.ai_instructions ? ' · AI' : '')})),
+      links: [...other].map(([g, n]) => { const x = s.tags.find(t => t.id === g); return {id: g, name: x?.name || '?', color: x?.color || '#64748b', n}; }).sort((a, b) => b.n - a.n),
+      scen: sc.map(c => ({id: c.id, name: c.name, steps: c.steps.length})),
+    };
+  },
   onSelect({node, edge, tag}) {
-    this.gtagName = tag?.name || ''; this.sedge = edge?.text || '';
+    this.ptag = tag ? this.s.tags.find(t => t.id === tag.id) || tag : null; this.gtagName = tag?.name || ''; this.sedge = edge?.text || '';
     if (!node) { this.psel = null; this.ptable = null; this.pparents = []; this.pchildren = []; return; }
     if (this.psel?.id !== node.id) this.ptab = 'info'; // a different table: back to the first tab
     this.psel = {id: node.id, name: node.name, tags: [...node.tags], junction: !!node.junction};
@@ -579,6 +614,7 @@ function modeler() { return {
     G.selectTag(id);
   },
   toggleTagFilter(id) { this.toggleIn(this.gtags, id); this.redraw(); G?.pruneSelection(); },
+  deselectTag() { if (G && G.curTag != null) G.selectTag(G.curTag); },
   clearSel() { G?.selectNode(null, false); },
   goto(id) { // Parents / Children links: select that table and bring it to the middle
     if (!G.inst.some(i => i.n.id === id)) { this.gtags = []; this.redraw(); } // hidden by the filter: show everything again
