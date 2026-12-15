@@ -574,6 +574,7 @@ function modeler() { return {
 }; }
 
 /* ======================= canvas graph ======================= */
+const YAW0 = Math.PI / 2; // default: seen from the side, so the tag layers (planes) are on edge and the middle one is a line
 const PITCH = 0;       // fixed: always look straight at the tables, never down or up
 const GAP = 300;       // distance between tag layers in 3D
 const SEL = '#22d3ee', REL = '#facc15';
@@ -581,7 +582,7 @@ class Graph {
   constructor(cv, stage, cb) {
     this.cv = cv; this.stage = stage; this.cb = cb; this.ctx = cv.getContext('2d');
     this.nodes = []; this.edges = []; this.tags = []; this.mode = '2d'; this.filter = []; this.hl = null; this.byId = new Map();
-    this.c2 = {zoom: .85, px: 0, py: 0}; this.c3 = {yaw: -.55, pitch: PITCH, zoom: .8, px: 0, py: 0};
+    this.c2 = {zoom: .85, px: 0, py: 0}; this.c3 = {yaw: YAW0, pitch: PITCH, zoom: .8, px: 0, py: 0};
     this.W = 800; this.H = 600; this.inst = []; this.layers = [];
     this.caps = []; // clickable layer captions drawn in 3D: {x, y, w, h, tag}
     this.sel = null; this.selEdge = null; this.curTag = null; // selected table id, selected relationship index, focused tag id
@@ -604,7 +605,7 @@ class Graph {
   resetSession() { this.stopGlide(); this.sel = this.selEdge = this.curTag = null; this.dirty = true; this.fit(); this.changed(); }
   fit() {
     if (this.dirty) this.build();
-    const c = this.cam; Object.assign(c, this.mode === '3d' ? {yaw: -.55, pitch: PITCH, zoom: 1, px: 0, py: 0} : {zoom: 1, px: 0, py: 0});
+    const c = this.cam; Object.assign(c, this.mode === '3d' ? {yaw: YAW0, pitch: PITCH, zoom: 1, px: 0, py: 0} : {zoom: 1, px: 0, py: 0});
     this.fitted = true;
     if (!this.inst.length || !this.W || !this.H) return;
     let mx = 1, my = 1; // everything scales with zoom, so measure at zoom 1 and divide
