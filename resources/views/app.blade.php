@@ -274,6 +274,8 @@
         <span x-text="gstep<0 ? 'all steps' : 'Step '+(gstep+1)+'/'+gscenObj().steps.length"></span>
         <button @click="stepTo(gstep+1)" :disabled="gstep>=gscenObj().steps.length-1">▶</button></span></template>
       <span class="grow"></span>
+      <button x-show="gmode==='3d'" @click="gaction('level')" title="Toggle between a level side view of the layers and the default tilt">Side view</button>
+      <button x-show="gmode==='3d'" @click="gaction('reset')">Reset view</button>
       <button @click="relayout()">Re-layout</button>
       <button @click="toggleFull()">Full screen</button>
       <button class="danger" @click="closeGraph()">Close</button>

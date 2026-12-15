@@ -18,9 +18,9 @@ const CONTROL_SCHEMES = {
   },
   keyboard: {
     label: 'Keyboard',
-    hint: () => '← → orbit around the tables · ↑ ↓ zoom · W A S D move up / left / down / right · R reset view · [ ] previous / next scenario step',
+    hint: () => '← → orbit · ↑ ↓ tilt (↑ = lower, toward a side view) · Q / E zoom out / in · W A S D move · L side view · R reset · [ ] scenario step',
     start(g) {
-      const down = new Set(), once = {'r': 'reset', '[': 'prev', ']': 'next', 'm': 'toggle'};
+      const down = new Set(), once = {'r': 'reset', 'l': 'level', '[': 'prev', ']': 'next', 'm': 'toggle'};
       const kd = e => {
         if (typing(e) || e.ctrlKey || e.metaKey || e.altKey) return;
         const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
@@ -32,14 +32,14 @@ const CONTROL_SCHEMES = {
       addEventListener('keydown', kd); addEventListener('keyup', ku); addEventListener('blur', clear);
       const stopTick = g.tick(dt => {
         const h = (a, b) => (down.has(a) ? 1 : 0) - (down.has(b) ? 1 : 0);
-        return g.nav(dt, {rx: h('ArrowRight', 'ArrowLeft'), px: h('a', 'd'), py: h('w', 's'), z: h('ArrowUp', 'ArrowDown') + h('e', 'q') + h('+', '-') + h('=', '-')});
+        return g.nav(dt, {rx: h('ArrowRight', 'ArrowLeft'), ry: h('ArrowDown', 'ArrowUp'), px: h('a', 'd'), py: h('w', 's'), z: h('e', 'q') + h('+', '-') + h('=', '-')});
       });
       return () => { removeEventListener('keydown', kd); removeEventListener('keyup', ku); removeEventListener('blur', clear); stopTick(); };
     },
   },
   gamepad: {
     label: 'Game controller (EasySMX / Xbox-style)',
-    hint: () => 'Left stick move up / down / left / right · right stick ← → orbit, ↑ ↓ zoom · RT / LT zoom in / out · A reset view · LB / RB previous / next step · Y 2D ⇄ 3D',
+    hint: () => 'Left stick move · right stick ← → orbit, ↑ ↓ tilt (↑ = lower, toward a side view) · RT / LT zoom in / out · B side view · A reset · LB / RB scenario step · Y 2D ⇄ 3D',
     start(g) {
       const DEAD = .15, dz = v => Math.abs(v) < DEAD ? 0 : Math.sign(v) * (Math.abs(v) - DEAD) / (1 - DEAD);
       let prev = [], label = null;
@@ -53,16 +53,16 @@ const CONTROL_SCHEMES = {
         if ((p?.id ?? null) !== label) { label = p?.id ?? null; status(); }
         if (!p) return false;
         const b = i => p.buttons[i]?.value ?? 0, ax = i => dz(p.axes[i] ?? 0);
-        const names = {0: 'reset', 4: 'prev', 5: 'next', 3: 'toggle'};
+        const names = {0: 'reset', 1: 'level', 4: 'prev', 5: 'next', 3: 'toggle'};
         Object.entries(names).forEach(([i, a]) => { const on = b(+i) > .5; if (on && !prev[i]) g.cb.action(a); prev[i] = on; });
-        return g.nav(dt, {px: -ax(0), py: -ax(1), rx: ax(2), z: -ax(3) + b(7) - b(6) + (b(12) ? 1 : 0) - (b(13) ? 1 : 0)});
+        return g.nav(dt, {px: -ax(0), py: -ax(1), rx: ax(2), ry: ax(3), z: b(7) - b(6) + (b(12) ? 1 : 0) - (b(13) ? 1 : 0)});
       });
       return () => { removeEventListener('gamepadconnected', onConn); removeEventListener('gamepaddisconnected', onConn); stopTick(); g.cb.status(''); };
     },
   },
 };
 
-const PITCH_MIN = .25, PITCH_MAX = .9; // 3D tilt stays in this range: never edge-on, never upside down
+const PITCH_MIN = .04, PITCH_MAX = 1.0, PITCH_DEFAULT = .35, PITCH_LEVEL = .04; // tilt range: from level (side view) to steeply above; never upside down, never rolled
 let G = null; // the graph lives outside Alpine so it is not wrapped in reactive proxies
 
 const SAVE = {
@@ -269,6 +269,7 @@ function modeler() { return {
   controlHint() { return CONTROL_SCHEMES[this.gcontrol]?.hint(this.gmode) || ''; },
   gaction(a) {
     if (a === 'reset') { G.resetView(); G.draw(); }
+    else if (a === 'level') { if (this.gmode !== '3d') this.setMode('3d'); G.levelView(); }
     else if (a === 'toggle') this.setMode(this.gmode === '3d' ? '2d' : '3d');
     else if (this.gscenObj()) this.stepTo(this.gstep + (a === 'next' ? 1 : -1));
   },
@@ -303,7 +304,7 @@ class Graph {
   constructor(cv, stage, cb) {
     this.cv = cv; this.stage = stage; this.cb = cb; this.ctx = cv.getContext('2d');
     this.nodes = []; this.edges = []; this.tags = []; this.mode = '2d'; this.filter = []; this.hl = null;
-    this.c2 = {zoom: .85, px: 0, py: 0}; this.c3 = {yaw: -.55, pitch: .5, zoom: .8, px: 0, py: 0};
+    this.c2 = {zoom: .85, px: 0, py: 0}; this.c3 = {yaw: -.55, pitch: PITCH_DEFAULT, zoom: .8, px: 0, py: 0};
     this.W = 800; this.H = 600; this.inst = [];
     this.scheme = 'mouse'; this.opts = {sens: 1, invert: false}; this.tickers = new Set(); this.stopScheme = null;
     new ResizeObserver(() => { this.resize(); this.draw(); }).observe(stage);
@@ -314,7 +315,8 @@ class Graph {
     this.stopScheme?.(); this.stopScheme = null; this.scheme = id || 'mouse';
     if (id) this.stopScheme = CONTROL_SCHEMES[id]?.start(this) || null;
   }
-  resetView() { Object.assign(this.mode === '3d' ? this.c3 : this.c2, this.mode === '3d' ? {yaw: -.55, pitch: .5, zoom: .8, px: 0, py: 0} : {zoom: .85, px: 0, py: 0}); }
+  resetView() { Object.assign(this.mode === '3d' ? this.c3 : this.c2, this.mode === '3d' ? {yaw: -.55, pitch: PITCH_DEFAULT, zoom: .8, px: 0, py: 0} : {zoom: .85, px: 0, py: 0}); }
+  levelView() { const c = this.c3; c.pitch = c.pitch > PITCH_LEVEL + .05 ? PITCH_LEVEL : PITCH_DEFAULT; this.draw(); }
   /** Register a per-frame function (dt seconds) -> true when it moved the camera. Returns a function that unregisters it. */
   tick(fn) {
     this.tickers.add(fn);
@@ -330,11 +332,11 @@ class Graph {
     }
     return () => this.tickers.delete(fn);
   }
-  /** Move the camera by stick/key amounts in -1..1: rx orbits around the tables (3D), px/py move, z zooms. The tilt never changes, so tables stay upright. */
+  /** Move the camera by stick/key amounts in -1..1: rx orbits around the tables (3D), ry tilts (kept between level and steep, so tables never go sideways), px/py move, z zooms. */
   nav(dt, v) {
     const c = this.cam, k = this.opts.sens;
-    if (!(v.rx || v.px || v.py || v.z)) return false;
-    if (this.mode === '3d') c.yaw += (v.rx || 0) * dt * 1.6 * k;
+    if (!(v.rx || v.ry || v.px || v.py || v.z)) return false;
+    if (this.mode === '3d') { c.yaw += (v.rx || 0) * dt * 1.6 * k; c.pitch = Math.max(PITCH_MIN, Math.min(PITCH_MAX, c.pitch + (v.ry || 0) * dt * .9 * k)); }
     c.px += (v.px || 0) * dt * 600 * k; c.py += (v.py || 0) * dt * 600 * k;
     c.zoom = Math.max(.15, Math.min(4, c.zoom * Math.exp((v.z || 0) * dt * 1.5 * k)));
     return true;
@@ -413,6 +415,7 @@ class Graph {
   draw() { if (!this._raf) this._raf = requestAnimationFrame(() => { this._raf = 0; this.paint(); }); }
   paint() {
     if (this.dirty) this.build();
+    this.c3.pitch = Math.max(PITCH_MIN, Math.min(PITCH_MAX, this.c3.pitch));
     const ctx = this.ctx; ctx.clearRect(0, 0, this.W, this.H);
     const hl = this.hl, dim = n => hl && !hl.has(n.id), three = this.mode === '3d';
     this.inst.forEach(i => { i.p = this.proj(i.n.x, i.n.y, i.z); });
