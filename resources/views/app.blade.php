@@ -393,6 +393,7 @@
       <span class="tagnav" title="Focus a tag: the other tables fade and the view slides to it">Focus tag
         <button class="mini" @click="tagFocus(-1)">◀</button><b x-text="gtagName || 'all'"></b><button class="mini" @click="tagFocus(1)">▶</button></span>
       Filter:
+      <span class="tagnav" title="Step through the tags, showing one at a time. Past the last (or first) tag shows all again."><button class="mini" @click="stepFilter(-1)">◀</button><button class="mini" @click="stepFilter(1)">▶</button></span>
       <template x-for="g in s.tags" :key="g.id"><button class="pill" :class="{sel: gtags.includes(g.id)}" :style="gtags.includes(g.id)?'background:'+g.color+';color:#fff':''" @click="toggleIn(gtags,g.id); redraw()" x-text="g.name"></button></template>
       <button class="mini" @click="gtags=[]; redraw()" x-show="gtags.length">clear</button>
       <span class="gctl">

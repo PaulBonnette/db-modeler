@@ -517,6 +517,14 @@ function modeler() { return {
     } else this.gtags = this.g2dSaved;
     this.g2d = on; this.setMode(on ? '2d' : '3d');
   },
+  /** ◀ ▶ next to the filter pills: show one tag at a time; after the last one everything is shown again. */
+  stepFilter(d) {
+    const ids = [null, ...this.s.tags.map(t => t.id)];
+    const k = this.gtags.length === 1 ? ids.indexOf(this.gtags[0]) : 0;
+    const id = ids[(k + d + ids.length) % ids.length];
+    if (this.g2d && id == null) return this.stepFilter(d + (d > 0 ? 1 : -1)); // the 2D view always shows one tag
+    this.gtags = id == null ? [] : [id]; G.curTag = id; G.sel = G.selEdge = null; this.redraw();
+  },
   /** Previous / next tag while in the 2D view. */
   tag2d(d) {
     const ids = this.s.tags.map(t => t.id); if (!ids.length) return;
