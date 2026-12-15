@@ -164,7 +164,7 @@ function modeler() { return {
   tabs: [['tags','0 · Tags'],['tables','1 · Tables & fields'],['rels','2 · Relationships'],['norm','3 · Normalized view'],['ai','4 · AI instructions'],['scen','5 · Scenarios'],['view','6 · View']],
   actions: ['restrict','cascade','set null','no action'],
   ttab: 'fields', aiEdit: null, tableAi: '', rnew: {parent: '', child: ''}, showPaste: false, pasteText: '', pasteReplace: false,
-  nt: {name:'', color:'#3b82f6', description:''}, ntable: '', nscen: '', tid: null, sid: null,
+  nt: {name:'', color:'#3b82f6', description:''}, ntable: '', tfind: '', gfind: '', gfi: -1, nscen: '', tid: null, sid: null,
   norm: {tables:[], edges:[]}, normAll: false, normTags: [],
   ai: '', aiSchema: true, aiTests: true, aiTags: [],
   graphOpen: false, ptag: null, gstatus: '', gtagName: '', psel: null, ptab: 'info', ptable: null, pparents: [], pchildren: [], sedge: '', gcontrol: localStorage.getItem('adm.control2') || 'mouse', gsens: +(localStorage.getItem('adm.sens') || 1), ginvert: localStorage.getItem('adm.invert') === '1',
@@ -385,7 +385,7 @@ function modeler() { return {
   /* ---------- graph ---------- */
   async openGraph(scenId = 0) {
     if (!this._esc) { this._esc = e => this.onEscape(e); addEventListener('keydown', this._esc); }
-    this.graphOpen = true; this.g2d = false; this.gmode = '3d'; if (scenId) { this.gscen = scenId; this.gstep = 0; }
+    this.graphOpen = true; this.gfind = ''; this.gfi = -1; this.g2d = false; this.gmode = '3d'; if (scenId) { this.gscen = scenId; this.gstep = 0; }
     await this.$nextTick();
     if (!G) G = new Graph(this.$refs.cv, this.$refs.stage, { select: x => this.onSelect(x), tagClick: id => this.selectTagClick(id), tagTo2d: id => this.tagTo2d(id), flatDone: () => this.set2d(true), moved: n => this.persistPos([n]), tag2d: d => this.tag2d(d), status: t => this.gstatus = t, action: a => this.gaction(a) });
     if (!this.kmLoaded) await this.loadKm();
@@ -536,7 +536,26 @@ function modeler() { return {
   setMode(m) { const was = this.gmode; this.gmode = m; this.redraw(); if (was !== m) G.resetSession(); }, // leaving or entering 3D starts fresh
   gscenObj() { return this.s.scenarios.find(x => x.id === this.gscen); },
   stepTo(i) { this.gstep = Math.max(-1, Math.min(this.gscenObj().steps.length - 1, i)); this.redraw(); this.scenFocus(); },
+  /** Tables whose name contains the text, ignoring case; a space matches the underscore. */
+  matching(q) {
+    const k = String(q || '').trim().toLowerCase().replace(/\s+/g, '_'); if (!k) return this.s?.tables || [];
+    return this.s.tables.filter(t => t.name.toLowerCase().includes(k));
+  },
+  found() { return this.gfind.trim() ? this.matching(this.gfind) : []; },
+  /** Typing in the View's search box: the matches stand out and the view slides to them. */
+  findTables() { this.gfi = -1; this.redraw(); if (this.found().length) G?.focusHl(); },
+  /** Enter / Shift+Enter: go to the next / previous match. */
+  findNext(d) { const n = this.found().length; if (!n) return; this.gfi = this.gfi < 0 ? (d > 0 ? 0 : n - 1) : (this.gfi + d + n) % n; this.showFound(this.found()[this.gfi].id); },
+  showFound(id) {
+    if (this.g2d && !G.inst.some(i => i.n.id === id)) { // the 2D view shows one tag: switch to one that has the table
+      const tag = this.s.tables.find(t => t.id === id)?.tag_ids[0];
+      if (tag == null) this.set2d(false); else { this.gtags = [tag]; G.curTag = tag; this.redraw(); }
+    }
+    this.goto(id);
+  },
+  clearFind() { this.gfind = ''; this.gfi = -1; this.redraw(); },
   hlSet() {
+    const hits = this.found(); if (hits.length) return new Set(hits.map(t => t.id)); // a search takes the highlight over from a scenario
     const sc = this.gscenObj(); if (!sc) return null;
     const steps = this.gstep < 0 ? sc.steps : [sc.steps[this.gstep]];
     const ids = new Set(steps.flatMap(st => st.tables.map(t => t.id)));
@@ -558,7 +577,7 @@ function modeler() { return {
   scenFocus() { if (G && this.gscen) G.focusHl(); },
   /** What is said about each table in the current step, in order: the highlighted tables loop through it. */
   fxList() {
-    const sc = this.gscenObj(); if (!sc || this.gstep < 0) return [];
+    const sc = this.gscenObj(); if (!sc || this.gstep < 0 || this.found().length) return [];
     return sc.steps[this.gstep].tables.map(t => ({id: t.id, text: t.effect || ''}));
   },
   gnote() {
@@ -625,7 +644,8 @@ function modeler() { return {
   /** Escape: leave the 2D view, else drop the selection. */
   onEscape(e) {
     if (e.key !== 'Escape' || !this.graphOpen || this.capture || this.aiEdit || this.kmOpen) return;
-    if (this.g2d) { e.preventDefault(); this.set2d(false); } else if (this.gscen) this.stopScenario();
+    if (this.gfind) { e.preventDefault(); this.clearFind(); }
+    else if (this.g2d) { e.preventDefault(); this.set2d(false); } else if (this.gscen) this.stopScenario();
     else if (G.sel != null || G.curTag != null || G.selEdge != null) { G.sel = G.selEdge = G.curTag = null; G.changed(); }
   },
   selectTagClick(id) {

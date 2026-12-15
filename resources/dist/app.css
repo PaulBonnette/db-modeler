@@ -120,3 +120,12 @@ textarea.notes{width:100%;box-sizing:border-box;font-family:inherit}
 
 .tsc{margin:8px 0}.tsch{display:flex;gap:8px;align-items:baseline;color:#fde68a;margin-bottom:2px}.tsch small{color:#94a3b8}
 .tstep{flex-direction:column;align-items:flex-start;gap:2px}.tstep.on{background:#f59e0b22;outline:1px solid #f59e0b}.tstep small{white-space:pre-wrap;color:#94a3b8;margin-left:0}
+.find{position:relative}
+.find input{width:200px}
+.findbox{position:absolute;top:calc(100% + 4px);left:0;z-index:20;min-width:100%;max-height:50vh;overflow:auto;background:#1f2937;border:1px solid #475569;border-radius:6px;padding:4px;display:flex;flex-direction:column;gap:2px}
+.findbox small{color:#94a3b8;padding:2px 6px;white-space:nowrap}
+.findbox button{text-align:left;flex:none}
+.findbox button.on{outline:2px solid #22d3ee}
+aside .item.hit{background:#fef08a;border-color:#eab308}
+aside .item.hit.on{border-color:var(--pri);box-shadow:0 0 0 2px var(--pri)}
+aside .item.miss{opacity:.4}

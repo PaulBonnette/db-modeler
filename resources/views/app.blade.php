@@ -64,8 +64,10 @@
     <template x-if="tab==='tables'"><main class="split">
       <aside>
         <div class="row add"><input x-model="ntable" placeholder="new_table_name" @keydown.enter="addTable()"><button class="primary" @click="addTable()">Add</button></div>
+        <div class="row add"><input type="search" x-model="tfind" placeholder="Find table…" aria-label="Find table" @input="$nextTick(() => document.querySelector('aside .item.hit')?.scrollIntoView({block: 'nearest'}))" @keydown.enter="if(tfind.trim() && matching(tfind).length) tid=matching(tfind)[0].id" @keydown.escape="tfind=''"></div>
+        <small class="hint" x-show="tfind.trim()" x-text="matching(tfind).length+' of '+s.tables.length+' tables highlighted'"></small>
         <template x-for="t in s.tables" :key="t.id">
-          <div class="item" :class="{on: t.id===tid}" @click="tid=t.id">
+          <div class="item" :class="{on: t.id===tid, hit: tfind.trim() && matching(tfind).includes(t), miss: tfind.trim() && !matching(tfind).includes(t)}" @click="tid=t.id">
             <b x-text="t.name"></b>
             <span class="dots"><template x-for="g in t.tag_ids" :key="g"><i :style="'background:'+tagColor(g)"></i></template></span>
             <small x-text="t.fields.length+' fields'"></small>
@@ -386,6 +388,13 @@
   <div class="graph" x-show="graphOpen" x-cloak x-ref="graphBox">
     <div class="gbar">
       <b>View</b>
+      <span class="find">
+        <input type="search" x-model="gfind" @input="findTables()" @keydown.enter="findNext($event.shiftKey?-1:1)" placeholder="Find table…" title="Any part of a table name. Enter goes to the next match, Esc clears." aria-label="Find table">
+        <div class="findbox" x-show="gfind.trim()" x-cloak>
+          <small x-text="found().length ? found().length+' found · Enter for next' : 'No table matches'"></small>
+          <template x-for="(t,i) in found()" :key="t.id"><button :class="{on: i===gfi}" @click="gfi=i; showFound(t.id)" x-text="t.name"></button></template>
+        </div>
+      </span>
       <label class="chk" title="Flatten the current tag into a 2D diagram. Uncheck to return to the 3D view."><input type="checkbox" :checked="g2d" @change="set2d($event.target.checked)"> 2D view of current tag</label>
       <label class="chk"><input type="checkbox" x-model="gnorm" @change="graphData()"> normalized (junction tables)</label>
       <label class="chk"><input type="checkbox" x-model="gcols" @change="graphData()"> show columns</label>
