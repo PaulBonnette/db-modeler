@@ -38,7 +38,7 @@
     </nav>
 
     <!-- 0 TAGS -->
-    <main x-show="tab==='tags'">
+    <template x-if="tab==='tags'"><main>
       <h2>Tags</h2>
       <p class="hint">Tags group tables and scenarios (sales, hr, billing…). In the 3D graph each tag becomes a layer; the order below is the layer order.</p>
       <div class="card" x-show="!s.tags.length"><em>No tags yet. Add the first one below.</em></div>
@@ -58,10 +58,10 @@
         <input class="wide" x-model="nt.description" placeholder="Description (optional)" @keydown.enter="addTag()">
         <button class="primary" @click="addTag()">Add tag</button>
       </div>
-    </main>
+    </main></template>
 
     <!-- 1 TABLES -->
-    <main x-show="tab==='tables'" class="split">
+    <template x-if="tab==='tables'"><main class="split">
       <aside>
         <div class="row add"><input x-model="ntable" placeholder="new_table_name" @keydown.enter="addTable()"><button class="primary" @click="addTable()">Add</button></div>
         <template x-for="t in s.tables" :key="t.id">
@@ -142,21 +142,24 @@
         </template>
       </section>
       <section x-show="!table" class="empty"><p>Select or add a table.</p></section>
-    </main>
+    </main></template>
 
     <!-- 2 RELATIONSHIPS -->
-    <main x-show="tab==='rels'">
+    <template x-if="tab==='rels'"><main>
       <h2>Relationships</h2>
       <p class="hint">The <b>parent</b> ("one") side comes first. For one-to-many the foreign key lives on the child table. Many-to-many creates a junction table.</p>
-      <template x-for="r in s.relationships" :key="r.id">
+      <div class="row"><input class="wide" x-model="relQ" placeholder="Filter relationships by table name…"><span class="hint" x-text="relsFiltered().length+' of '+s.relationships.length"></span></div>
+      <template x-for="r in relsFiltered()" :key="r.id">
         <div class="card">
+          <div class="row sum"><b x-text="relText(r)"></b><small x-show="r.label" x-text="'· '+r.label"></small><small x-text="'· delete: '+r.on_delete"></small>
+            <span class="grow"></span><button @click="r._open=!r._open" x-text="r._open?'Close':'Edit'"></button><button class="danger" @click="del('relationships',r,'Delete this relationship?')">✕</button></div>
+          <template x-if="r._open"><div>
           <div class="row">
             <select x-model.number="r.from_table_id" @change="save('relationships',r)"><template x-for="t in s.tables" :key="t.id"><option :value="t.id" x-text="t.name"></option></template></select>
             <select x-model="r.type" @change="save('relationships',r)">
               <option value="one_to_many">has many →</option><option value="one_to_one">has one →</option><option value="many_to_many">⇄ many-to-many</option>
             </select>
             <select x-model.number="r.to_table_id" @change="save('relationships',r)"><template x-for="t in s.tables" :key="t.id"><option :value="t.id" x-text="t.name"></option></template></select>
-            <span class="grow"></span><button class="danger" @click="del('relationships',r,'Delete this relationship?')">✕</button>
           </div>
           <div class="row">
             <label x-show="r.type!=='many_to_many'">FK column <input x-model="r.fk_name" @change="save('relationships',r)" :placeholder="fkDefault(r)"></label>
@@ -167,13 +170,14 @@
             <label class="wide">Label <input x-model="r.label" @change="save('relationships',r)" placeholder="e.g. author of the post"></label>
           </div>
           <label class="ai">AI instructions <textarea rows="2" x-model="r.ai_instructions" @change="save('relationships',r)"></textarea></label>
+          </div></template>
         </div>
       </template>
       <div class="row add"><button class="primary" @click="addRel()" :disabled="s.tables.length<1">+ Add relationship</button><em x-show="!s.tables.length">Add tables first.</em></div>
-    </main>
+    </main></template>
 
     <!-- 3 NORMALIZED -->
-    <main x-show="tab==='norm'">
+    <template x-if="tab==='norm'"><main>
       <h2>Normalized view</h2>
       <p class="hint">What the database will really contain: keys only, foreign keys as columns, many-to-many as junction tables.</p>
       <div class="row">
@@ -199,10 +203,10 @@
       <table class="grid"><thead><tr><th>Table</th><th>Column</th><th>References</th><th>On delete</th><th>On update</th></tr></thead>
         <tbody><template x-for="e in norm.edges" :key="e.relationship_id+e.column+e.from"><tr>
           <td x-text="nname(e.from)"></td><td x-text="e.column"></td><td x-text="e.references"></td><td x-text="e.on_delete"></td><td x-text="e.on_update"></td></tr></template></tbody></table>
-    </main>
+    </main></template>
 
     <!-- 5 SCENARIOS -->
-    <main x-show="tab==='scen'" class="split">
+    <template x-if="tab==='scen'"><main class="split">
       <aside>
         <div class="row add"><input x-model="nscen" placeholder="New scenario name" @keydown.enter="addScenario()"><button class="primary" @click="addScenario()">Add</button></div>
         <template x-for="sc in s.scenarios" :key="sc.id"><div class="item" :class="{on: sc.id===sid}" @click="sid=sc.id"><b x-text="sc.name"></b><small x-text="sc.steps.length+' steps'"></small></div></template>
@@ -236,10 +240,10 @@
         </div></template>
       </section>
       <section x-show="!scen" class="empty"><p>Select or add a scenario.</p></section>
-    </main>
+    </main></template>
 
     <!-- 4 AI -->
-    <main x-show="tab==='ai'">
+    <template x-if="tab==='ai'"><main>
       <h2>AI build instructions</h2>
       <label>Instructions that apply to the whole database <textarea rows="3" x-model="s.project.ai_instructions" @change="saveProject()" placeholder="Framework version, naming conventions, ID strategy, tenancy, soft-delete policy…"></textarea></label>
       <label>Description <textarea rows="2" x-model="s.project.description" @change="saveProject()"></textarea></label>
@@ -253,7 +257,7 @@
         <button class="primary" @click="copyAi()">Copy</button><button @click="downloadAi()">Download .md</button>
       </div>
       <textarea class="md" readonly x-model="ai"></textarea>
-    </main>
+    </main></template>
   </div>
   </template>
 

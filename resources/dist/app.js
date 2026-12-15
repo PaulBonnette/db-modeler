@@ -184,6 +184,8 @@ function modeler() { return {
   fkDefault(r) { const n = this.tname(r.from_table_id); return (n.endsWith('ies') ? n.slice(0, -3) + 'y' : n.replace(/s$/, '')) + '_id'; },
 
   /* ---------- 2 relationships ---------- */
+  relQ: '',
+  relsFiltered() { const q = this.relQ.trim().toLowerCase(); return q ? this.s.relationships.filter(r => (this.relText(r) + ' ' + (r.label || '')).toLowerCase().includes(q)) : this.s.relationships; },
   async addRel() {
     const t = this.s.tables;
     await this.create('relationships', {from_table_id: t[0].id, to_table_id: (t[1] || t[0]).id, type: 'one_to_many', on_delete: 'restrict', on_update: 'cascade'});
@@ -251,11 +253,11 @@ function modeler() { return {
   },
   fieldCols(t) { const c = t.auto_id && !t.fields.some(f => f.is_primary) ? [{name: 'id', key: 'PK'}] : []; return c.concat(t.fields.map(f => ({name: f.name, key: f.is_primary ? 'PK' : ''}))); },
   persistPos(nodes) {
-    nodes.filter(n => typeof n.id === 'number').forEach(n => {
-      const t = this.s.tables.find(t => t.id === n.id); if (!t) return;
-      t.pos_x = Math.round(n.x); t.pos_y = Math.round(n.y);
-      this.call('PUT', this.p(`/tables/${t.id}`), {pos_x: t.pos_x, pos_y: t.pos_y}).catch(() => {});
-    });
+    const rows = nodes.filter(n => typeof n.id === 'number').map(n => {
+      const t = this.s.tables.find(t => t.id === n.id); if (!t) return null;
+      t.pos_x = Math.round(n.x); t.pos_y = Math.round(n.y); return {id: t.id, x: t.pos_x, y: t.pos_y};
+    }).filter(Boolean);
+    if (rows.length) this.call('POST', this.p('/positions'), {positions: rows}).catch(() => {});
   },
   relayout() { this.persistPos(G.layout(true)); this.redraw(); },
   setControl() {

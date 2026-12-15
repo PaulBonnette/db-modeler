@@ -63,6 +63,22 @@ class ResourceController extends Controller
         return response()->noContent();
     }
 
+    /** Save the graph positions of many tables in one request. */
+    public function positions(Request $request, Project $project)
+    {
+        $rows = $request->validate([
+            'positions' => 'required|array|max:2000', 'positions.*.id' => 'required|integer',
+            'positions.*.x' => 'required|numeric', 'positions.*.y' => 'required|numeric',
+        ])['positions'];
+        DB::transaction(function () use ($project, $rows) {
+            foreach ($rows as $r) {
+                DesignTable::inProject($project->id)->whereKey($r['id'])->update(['pos_x' => $r['x'], 'pos_y' => $r['y']]);
+            }
+        });
+
+        return response()->noContent();
+    }
+
     public function reorder(Request $request, Project $project, int $scenario)
     {
         $scenario = Scenario::inProject($project->id)->findOrFail($scenario);

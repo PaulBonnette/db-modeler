@@ -143,4 +143,16 @@ class ModelerTest extends TestCase
         $this->assertCount(1, $order['cycle'], 'leaves only depends on the loop, it is not part of it');
         $this->assertSame(['departments', 'employees', 'leaves'], $order['order']);
     }
+
+    public function test_graph_positions_are_saved_in_one_request_and_come_back_in_the_state(): void
+    {
+        $a = $this->make('tables', ['name' => 'a']);
+        $b = $this->make('tables', ['name' => 'b']);
+        $this->api('POST', "projects/{$this->p}/positions", ['positions' => [['id' => $a, 'x' => 10.4, 'y' => -20], ['id' => $b, 'x' => 5, 'y' => 6]]])->assertNoContent();
+        $tables = collect($this->state()['tables'])->keyBy('id');
+        $this->assertEquals([10.4, -20], [$tables[$a]['pos_x'], $tables[$a]['pos_y']]);
+        $other = $this->api('POST', 'projects', ['name' => 'Other'])->json('id');
+        $this->api('POST', "projects/$other/positions", ['positions' => [['id' => $a, 'x' => 99, 'y' => 99]]])->assertNoContent();
+        $this->assertEquals(10.4, collect($this->state()['tables'])->firstWhere('id', $a)['pos_x'], 'another project cannot move my tables');
+    }
 }
