@@ -55,3 +55,4 @@ textarea.md{height:62vh;font-family:ui-monospace,monospace;font-size:12.5px;marg
 .stepper{display:inline-flex;gap:6px;align-items:center}.gstage{position:relative;flex:1;min-height:0}canvas{position:absolute;inset:0;width:100%;height:100%;cursor:grab}
 .gnote,.ginfo{position:absolute;max-width:380px;background:#111827ee;border:1px solid #374151;border-radius:8px;padding:10px 12px;font-size:13px}
 .gnote{left:12px;bottom:12px;border-color:#f59e0b}.ginfo{right:12px;top:12px}.gnote ul{margin:6px 0 0;padding-left:18px}.gnote p,.ginfo p{margin:4px 0}
+.gctl{margin-left:auto;display:flex;gap:10px;align-items:center;flex-wrap:wrap}.gctl label{margin:0;color:#94a3b8}.gctl select{padding:2px 6px}.gctl input[type=range]{width:90px;vertical-align:middle;padding:0}.gctl .status{color:#fbbf24}

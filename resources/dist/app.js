@@ -1,5 +1,67 @@
 /* AI DB Modeler front end. Alpine app + a small canvas graph (2D, and 3D with tags as layers). No build step. */
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+/* ---------- 3D/2D control schemes ----------
+ * To add a way of navigating the graph, add one entry here. It shows up in the "Controls" dropdown on its own.
+ *   label : text in the dropdown
+ *   hint  : (mode) => help text shown next to the dropdown
+ *   start : (graph) => stopFn. Register a per-frame function with graph.tick(fn(dt) => bool) and call graph.nav(dt, v)
+ *           from it; graph.cb.action('reset'|'prev'|'next'|'toggle') triggers app actions, graph.cb.status(text) shows a status line.
+ * The mouse scheme is built into Graph (drag / wheel); in 3D the other schemes switch the mouse camera off.
+ */
+const typing = e => /^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName || '');
+const CONTROL_SCHEMES = {
+  mouse: {
+    label: 'Mouse',
+    hint: m => m === '3d' ? 'Drag to rotate · wheel to zoom · right-drag or Shift-drag to pan' : 'Drag a table to move it · drag background to pan · wheel to zoom',
+    start: () => () => {},
+  },
+  keyboard: {
+    label: 'Keyboard',
+    hint: () => 'Arrow keys rotate · W A S D pan · Q / E zoom out / in · R reset view · [ ] previous / next scenario step',
+    start(g) {
+      const down = new Set(), once = {'r': 'reset', '[': 'prev', ']': 'next', 'm': 'toggle'};
+      const kd = e => {
+        if (typing(e) || e.ctrlKey || e.metaKey || e.altKey) return;
+        const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+        if (once[k]) { if (!e.repeat) g.cb.action(once[k]); e.preventDefault(); return; }
+        if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'w', 'a', 's', 'd', 'q', 'e', '+', '-', '='].includes(k)) { down.add(k); e.preventDefault(); }
+      };
+      const ku = e => down.delete(e.key.length === 1 ? e.key.toLowerCase() : e.key);
+      const clear = () => down.clear();
+      addEventListener('keydown', kd); addEventListener('keyup', ku); addEventListener('blur', clear);
+      const stopTick = g.tick(dt => {
+        const h = (a, b) => (down.has(a) ? 1 : 0) - (down.has(b) ? 1 : 0);
+        return g.nav(dt, {rx: h('ArrowRight', 'ArrowLeft'), ry: h('ArrowDown', 'ArrowUp'), px: h('a', 'd'), py: h('w', 's'), z: h('e', 'q') + h('+', '-') + h('=', '-')});
+      });
+      return () => { removeEventListener('keydown', kd); removeEventListener('keyup', ku); removeEventListener('blur', clear); stopTick(); };
+    },
+  },
+  gamepad: {
+    label: 'Game controller (EasySMX / Xbox-style)',
+    hint: () => 'Right stick rotate · left stick pan · RT / LT zoom in / out · A reset view · LB / RB previous / next step · Y 2D ⇄ 3D',
+    start(g) {
+      const DEAD = .15, dz = v => Math.abs(v) < DEAD ? 0 : Math.sign(v) * (Math.abs(v) - DEAD) / (1 - DEAD);
+      let prev = [], label = null;
+      const pad = () => { const l = [...(navigator.getGamepads?.() || [])].filter(p => p && p.connected); return l.find(p => p.mapping === 'standard') || l[0] || null; };
+      const status = () => g.cb.status(label ? `Controller connected: ${label}` : 'No controller found. Plug it in (EasySMX: X-input mode) and press any button on it.');
+      const onConn = () => { label = null; status(); };
+      addEventListener('gamepadconnected', onConn); addEventListener('gamepaddisconnected', onConn);
+      status();
+      const stopTick = g.tick(dt => {
+        const p = pad();
+        if ((p?.id ?? null) !== label) { label = p?.id ?? null; status(); }
+        if (!p) return false;
+        const b = i => p.buttons[i]?.value ?? 0, ax = i => dz(p.axes[i] ?? 0);
+        const names = {0: 'reset', 4: 'prev', 5: 'next', 3: 'toggle'};
+        Object.entries(names).forEach(([i, a]) => { const on = b(+i) > .5; if (on && !prev[i]) g.cb.action(a); prev[i] = on; });
+        return g.nav(dt, {px: -ax(0), py: -ax(1), rx: ax(2), ry: ax(3), z: b(7) - b(6) + (b(12) ? 1 : 0) - (b(13) ? 1 : 0)});
+      });
+      return () => { removeEventListener('gamepadconnected', onConn); removeEventListener('gamepaddisconnected', onConn); stopTick(); g.cb.status(''); };
+    },
+  },
+};
+
 let G = null; // the graph lives outside Alpine so it is not wrapped in reactive proxies
 
 const SAVE = {
@@ -18,7 +80,8 @@ function modeler() { return {
   nt: {name:'', color:'#3b82f6', description:''}, ntable: '', nscen: '', tid: null, sid: null,
   norm: {tables:[], edges:[]}, normAll: false, normTags: [],
   ai: '', aiSchema: true, aiTests: true, aiTags: [],
-  graphOpen: false, gmode: '2d', gnorm: false, gcols: true, gtags: [], gscen: 0, gstep: -1, ginfo: '',
+  graphOpen: false, gstatus: '', gcontrol: localStorage.getItem('adm.control') || 'mouse', gsens: +(localStorage.getItem('adm.sens') || 1), ginvert: localStorage.getItem('adm.invert') === '1',
+  schemes: Object.entries(CONTROL_SCHEMES).map(([id, c]) => ({id, label: c.label})), gmode: '2d', gnorm: false, gcols: true, gtags: [], gscen: 0, gstep: -1, ginfo: '',
 
   /* ---------- plumbing ---------- */
   async call(method, path, body) {
@@ -164,11 +227,11 @@ function modeler() { return {
   async openGraph(scenId = 0) {
     this.graphOpen = true; if (scenId) { this.gscen = scenId; this.gstep = -1; }
     await this.$nextTick();
-    if (!G) G = new Graph(this.$refs.cv, this.$refs.stage, { pick: n => this.pick(n), moved: n => this.persistPos([n]) });
-    G.resize(); await this.graphData();
+    if (!G) G = new Graph(this.$refs.cv, this.$refs.stage, { pick: n => this.pick(n), moved: n => this.persistPos([n]), status: t => this.gstatus = t, action: a => this.gaction(a) });
+    this.setControl(); G.resize(); await this.graphData();
     try { await this.$refs.graphBox.requestFullscreen?.(); } catch {}
   },
-  closeGraph() { this.graphOpen = false; if (document.fullscreenElement) document.exitFullscreen(); },
+  closeGraph() { this.graphOpen = false; G?.setControl(null); if (document.fullscreenElement) document.exitFullscreen(); },
   toggleFull() { document.fullscreenElement ? document.exitFullscreen() : this.$refs.graphBox.requestFullscreen?.(); },
   async graphData() {
     let nodes, edges;
@@ -195,6 +258,17 @@ function modeler() { return {
     });
   },
   relayout() { this.persistPos(G.layout(true)); this.redraw(); },
+  setControl() {
+    if (!CONTROL_SCHEMES[this.gcontrol]) this.gcontrol = 'mouse';
+    localStorage.setItem('adm.control', this.gcontrol); localStorage.setItem('adm.sens', this.gsens); localStorage.setItem('adm.invert', this.ginvert ? '1' : '0');
+    G.opts = {sens: +this.gsens, invert: this.ginvert}; G.setControl(this.gcontrol);
+  },
+  controlHint() { return CONTROL_SCHEMES[this.gcontrol]?.hint(this.gmode) || ''; },
+  gaction(a) {
+    if (a === 'reset') { G.resetView(); G.draw(); }
+    else if (a === 'toggle') this.setMode(this.gmode === '3d' ? '2d' : '3d');
+    else if (this.gscenObj()) this.stepTo(this.gstep + (a === 'next' ? 1 : -1));
+  },
   setMode(m) { this.gmode = m; this.redraw(); },
   gscenObj() { return this.s.scenarios.find(x => x.id === this.gscen); },
   stepTo(i) { this.gstep = Math.max(-1, Math.min(this.gscenObj().steps.length - 1, i)); this.redraw(); },
@@ -228,8 +302,39 @@ class Graph {
     this.nodes = []; this.edges = []; this.tags = []; this.mode = '2d'; this.filter = []; this.hl = null;
     this.c2 = {zoom: .85, px: 0, py: 0}; this.c3 = {yaw: -.55, pitch: .5, zoom: .8, px: 0, py: 0};
     this.W = 800; this.H = 600; this.inst = [];
+    this.scheme = 'mouse'; this.opts = {sens: 1, invert: false}; this.tickers = new Set(); this.stopScheme = null;
     new ResizeObserver(() => { this.resize(); this.draw(); }).observe(stage);
     this.bind();
+  }
+  get mouseCam() { return this.mode === '2d' || this.scheme === 'mouse'; }
+  setControl(id) {
+    this.stopScheme?.(); this.stopScheme = null; this.scheme = id || 'mouse';
+    if (id) this.stopScheme = CONTROL_SCHEMES[id]?.start(this) || null;
+  }
+  resetView() { Object.assign(this.mode === '3d' ? this.c3 : this.c2, this.mode === '3d' ? {yaw: -.55, pitch: .5, zoom: .8, px: 0, py: 0} : {zoom: .85, px: 0, py: 0}); }
+  /** Register a per-frame function (dt seconds) -> true when it moved the camera. Returns a function that unregisters it. */
+  tick(fn) {
+    this.tickers.add(fn);
+    if (!this._loop) {
+      let last = performance.now();
+      const frame = t => {
+        const dt = Math.min(.05, (t - last) / 1000); last = t; let moved = false;
+        this.tickers.forEach(f => { if (f(dt)) moved = true; });
+        if (moved) this.paint();
+        this._loop = this.tickers.size ? requestAnimationFrame(frame) : 0;
+      };
+      this._loop = requestAnimationFrame(frame);
+    }
+    return () => this.tickers.delete(fn);
+  }
+  /** Move the camera by stick/key amounts in -1..1: rx/ry rotate (3D), px/py pan, z zoom. Returns true if anything moved. */
+  nav(dt, v) {
+    const c = this.cam, k = this.opts.sens;
+    if (!(v.rx || v.ry || v.px || v.py || v.z)) return false;
+    if (this.mode === '3d') { c.yaw += (v.rx || 0) * dt * 2.2 * k; c.pitch = Math.max(-1.45, Math.min(1.45, c.pitch + (v.ry || 0) * dt * 2.2 * k * (this.opts.invert ? -1 : 1))); }
+    c.px += (v.px || 0) * dt * 600 * k; c.py += (v.py || 0) * dt * 600 * k;
+    c.zoom = Math.max(.15, Math.min(4, c.zoom * Math.exp((v.z || 0) * dt * 1.5 * k)));
+    return true;
   }
   get cam() { return this.mode === '3d' ? this.c3 : this.c2; }
   resize() {
@@ -370,6 +475,7 @@ class Graph {
       if (!st) return; const [x, y] = pos(e), dx = x - st.x, dy = y - st.y; st.x = x; st.y = y; if (Math.abs(dx) + Math.abs(dy) > 0) st.moved = true;
       const c = this.cam;
       if (st.node && this.mode === '2d' && !st.pan) { st.node.x += dx / c.zoom; st.node.y += dy / c.zoom; st.node.drag = true; }
+      else if (!this.mouseCam) { /* camera is driven by the chosen control scheme */ }
       else if (this.mode === '3d' && !st.pan) { c.yaw += dx * .008; c.pitch = Math.max(-1.45, Math.min(1.45, c.pitch + dy * .008)); }
       else { c.px += dx; c.py += dy; }
       this.draw();
@@ -379,6 +485,6 @@ class Graph {
       if (st.node?.drag) { st.node.drag = false; this.cb.moved(st.node); } else if (!st.moved) this.cb.pick(st.node);
       st = null;
     });
-    cv.addEventListener('wheel', e => { e.preventDefault(); const c = this.cam; c.zoom = Math.max(.15, Math.min(4, c.zoom * Math.exp(-e.deltaY * .001))); this.draw(); }, {passive: false});
+    cv.addEventListener('wheel', e => { e.preventDefault(); if (!this.mouseCam) return; const c = this.cam; c.zoom = Math.max(.15, Math.min(4, c.zoom * Math.exp(-e.deltaY * .001))); this.draw(); }, {passive: false});
   }
 }
