@@ -48,7 +48,7 @@ const DEFAULT_KEYMAP = {
   gamepad: {
     move_left: ['a0-'], move_right: ['a0+'], move_up: ['a1-'], move_down: ['a1+'], rotate_left: ['a2-'], rotate_right: ['a2+'], zoom_in: ['a3-'], zoom_out: ['a3+'],
     select_left: ['b14'], select_right: ['b15'], select_up: ['b12'], select_down: ['b13'],
-    tag_prev: ['b4'], tag_next: ['b5'], edge_prev: ['b6'], edge_next: ['b7'], step_prev: ['b2'], step_next: ['b1'], view_reset: ['b0'], toggle_mode: ['b3'],
+    tag_prev: ['b5'], tag_next: ['b4'], edge_prev: ['b6'], edge_next: ['b7'], step_prev: ['b2'], step_next: ['b1'], view_reset: ['b0'], toggle_mode: ['b3'],
   },
 };
 /** Saved/imported maps are merged over the defaults, so unknown or missing entries can never break the controls. */
