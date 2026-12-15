@@ -1,0 +1,31 @@
+<?php
+
+use AiDbModeler\Http\Controllers\PageController;
+use AiDbModeler\Http\Controllers\ProjectController;
+use AiDbModeler\Http\Controllers\ResourceController;
+use Illuminate\Support\Facades\Route;
+
+Route::prefix(config('ai-db-modeler.prefix'))
+    ->middleware(config('ai-db-modeler.middleware'))
+    ->name('ai-db-modeler.')
+    ->group(function () {
+        Route::get('/', [PageController::class, 'index'])->name('index');
+        Route::get('assets/{file}', [PageController::class, 'asset'])
+            ->where('file', 'alpine\.min\.js|app\.js|app\.css')->name('asset');
+
+        Route::prefix('api')->group(function () {
+            Route::get('projects', [ProjectController::class, 'index']);
+            Route::post('projects', [ProjectController::class, 'store']);
+            Route::put('projects/{project}', [ProjectController::class, 'update']);
+            Route::delete('projects/{project}', [ProjectController::class, 'destroy']);
+            Route::get('projects/{project}/state', [ProjectController::class, 'state']);
+            Route::get('projects/{project}/normalized', [ProjectController::class, 'normalized']);
+            Route::get('projects/{project}/instructions', [ProjectController::class, 'instructions']);
+
+            $res = 'tags|tables|fields|constraints|relationships|scenarios|steps';
+            Route::post('projects/{project}/scenarios/{scenario}/reorder', [ResourceController::class, 'reorder']);
+            Route::post('projects/{project}/{resource}', [ResourceController::class, 'store'])->where('resource', $res);
+            Route::put('projects/{project}/{resource}/{id}', [ResourceController::class, 'update'])->where('resource', $res);
+            Route::delete('projects/{project}/{resource}/{id}', [ResourceController::class, 'destroy'])->where('resource', $res);
+        });
+    });

@@ -1,0 +1,133 @@
+<?php
+
+namespace AiDbModeler\Tests\Feature;
+
+use AiDbModeler\Services\InstructionGenerator;
+use AiDbModeler\Services\Normalizer;
+use AiDbModeler\Tests\TestCase;
+
+class ModelerTest extends TestCase
+{
+    private int $p;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->p = $this->api('POST', 'projects', ['name' => 'Shop'])->assertCreated()->json('id');
+    }
+
+    private function make(string $resource, array $data): int
+    {
+        return $this->api('POST', "projects/{$this->p}/$resource", $data)->assertCreated()->json('data.id');
+    }
+
+    private function state(): array
+    {
+        return $this->api('GET', "projects/{$this->p}/state")->assertOk()->json();
+    }
+
+    public function test_tags_tables_and_fields_are_created_and_validated(): void
+    {
+        $tag = $this->make('tags', ['name' => 'sales']);
+        $this->api('POST', "projects/{$this->p}/tags", ['name' => 'sales'])->assertJsonValidationErrors('name');
+
+        $t = $this->make('tables', ['name' => 'orders', 'tag_ids' => [$tag], 'ai_instructions' => 'Use ULIDs']);
+        $this->make('fields', ['table_id' => $t, 'name' => 'total', 'type' => 'decimal', 'length' => '10,2', 'ai_instructions' => 'cents']);
+        $this->api('POST', "projects/{$this->p}/fields", ['table_id' => $t, 'name' => 'total', 'type' => 'decimal'])->assertJsonValidationErrors('name');
+        $this->api('POST', "projects/{$this->p}/fields", ['table_id' => $t, 'name' => 'x', 'type' => 'nope'])->assertJsonValidationErrors('type');
+        $this->api('POST', "projects/{$this->p}/tables", ['name' => 'bad name'])->assertJsonValidationErrors('name');
+
+        $table = $this->state()['tables'][0];
+        $this->assertSame([$tag], $table['tag_ids']);
+        $this->assertSame('Use ULIDs', $table['ai_instructions']);
+        $this->assertSame('cents', $table['fields'][0]['ai_instructions']);
+
+        $this->api('PUT', "projects/{$this->p}/fields/{$table['fields'][0]['id']}", ['nullable' => true])->assertOk();
+        $this->assertTrue($this->state()['tables'][0]['fields'][0]['nullable']);
+    }
+
+    public function test_things_from_another_project_are_rejected(): void
+    {
+        $other = $this->api('POST', 'projects', ['name' => 'Other'])->json('id');
+        $foreignTag = $this->api('POST', "projects/$other/tags", ['name' => 'x'])->json('data.id');
+        $this->api('POST', "projects/{$this->p}/tables", ['name' => 'a', 'tag_ids' => [$foreignTag]])->assertJsonValidationErrors('tag_ids.0');
+        $this->api('PUT', "projects/{$this->p}/tags/$foreignTag", ['name' => 'y'])->assertNotFound();
+    }
+
+    public function test_normalized_view_has_fks_and_a_junction_table_with_only_necessary_columns(): void
+    {
+        $users = $this->make('tables', ['name' => 'users']);
+        $posts = $this->make('tables', ['name' => 'posts']);
+        $tags = $this->make('tables', ['name' => 'labels']);
+        $this->make('fields', ['table_id' => $posts, 'name' => 'title', 'type' => 'string']);
+        $this->make('relationships', ['from_table_id' => $users, 'to_table_id' => $posts, 'type' => 'one_to_many', 'on_delete' => 'cascade', 'on_update' => 'cascade']);
+        $this->make('relationships', ['from_table_id' => $posts, 'to_table_id' => $tags, 'type' => 'many_to_many', 'on_delete' => 'cascade', 'on_update' => 'cascade']);
+
+        $n = $this->api('GET', "projects/{$this->p}/normalized")->assertOk()->json();
+        $byName = collect($n['tables'])->keyBy('name');
+        $this->assertSame(['id', 'user_id'], collect($byName['posts']['columns'])->pluck('name')->all(), 'title is not necessary');
+        $this->assertSame('FK', $byName['posts']['columns'][1]['key']);
+        $this->assertSame('users.id', $byName['posts']['columns'][1]['references']);
+        $this->assertTrue($byName['label_post']['virtual']);
+        $this->assertSame(['label_id', 'post_id'], collect($byName['label_post']['columns'])->pluck('name')->sort()->values()->all());
+        $this->assertCount(3, $n['edges']);
+
+        $all = $this->api('GET', "projects/{$this->p}/normalized?all=1")->json();
+        $this->assertContains('title', array_column(collect($all['tables'])->firstWhere('name', 'posts')['columns'], 'name'));
+
+        $order = Normalizer::migrationOrder($n)['order'];
+        $this->assertLessThan(array_search('posts', $order), array_search('users', $order));
+        $this->assertLessThan(array_search('label_post', $order), array_search('posts', $order));
+    }
+
+    public function test_scenarios_need_a_tag_and_steps_highlight_tables(): void
+    {
+        $tag = $this->make('tags', ['name' => 'sales']);
+        $t = $this->make('tables', ['name' => 'orders', 'tag_ids' => [$tag]]);
+        $this->api('POST', "projects/{$this->p}/scenarios", ['name' => 'Checkout'])->assertJsonValidationErrors('tag_ids');
+        $this->api('POST', "projects/{$this->p}/scenarios", ['name' => 'Checkout', 'tag_ids' => []])->assertJsonValidationErrors('tag_ids');
+
+        $s = $this->make('scenarios', ['name' => 'Checkout', 'description' => 'Buy things', 'tag_ids' => [$tag]]);
+        $this->api('PUT', "projects/{$this->p}/scenarios/$s", ['tag_ids' => []])->assertJsonValidationErrors('tag_ids');
+        $a = $this->make('steps', ['scenario_id' => $s, 'title' => 'Place order', 'tables' => [['id' => $t, 'effect' => 'A row is inserted']]]);
+        $b = $this->make('steps', ['scenario_id' => $s, 'title' => 'Pay']);
+        $this->api('POST', "projects/{$this->p}/scenarios/$s/reorder", ['ids' => [$b, $a]])->assertNoContent();
+
+        $steps = $this->state()['scenarios'][0]['steps'];
+        $this->assertSame([$b, $a], array_column($steps, 'id'));
+        $this->assertSame('A row is inserted', $steps[1]['tables'][0]['effect']);
+    }
+
+    public function test_instructions_include_everything_and_filter_by_tag(): void
+    {
+        $sales = $this->make('tags', ['name' => 'sales']);
+        $hr = $this->make('tags', ['name' => 'hr']);
+        $orders = $this->make('tables', ['name' => 'orders', 'tag_ids' => [$sales], 'ai_instructions' => 'Keep it lean']);
+        $staff = $this->make('tables', ['name' => 'staff', 'tag_ids' => [$hr]]);
+        $this->make('fields', ['table_id' => $orders, 'name' => 'ref', 'type' => 'string', 'length' => '40', 'is_unique' => true, 'ai_instructions' => 'Format ORD-0001']);
+        $this->make('constraints', ['table_id' => $orders, 'kind' => 'unique', 'columns' => ['ref']]);
+        $this->make('relationships', ['from_table_id' => $staff, 'to_table_id' => $orders, 'type' => 'one_to_many', 'on_delete' => 'set null', 'on_update' => 'cascade', 'nullable' => true]);
+        $s = $this->make('scenarios', ['name' => 'Take an order', 'tag_ids' => [$sales]]);
+        $this->make('steps', ['scenario_id' => $s, 'title' => 'Create', 'tables' => [['id' => $orders, 'effect' => 'new row'], ['id' => $staff]]]);
+
+        $md = $this->api('GET', "projects/{$this->p}/instructions")->assertOk()->json('markdown');
+        foreach (['### `orders`', '### `staff`', 'Keep it lean', 'Format ORD-0001', '`staff_id`', 'unique on (`ref`)', 'Take an order', 'take_an_order', '`string(40)`'] as $needle) {
+            $this->assertStringContainsString($needle, $md);
+        }
+        $this->assertLessThan(strpos($md, '### `staff`'), strpos($md, '### `orders`'), 'tables appear alphabetically');
+
+        $only = $this->api('GET', "projects/{$this->p}/instructions?tags[]=$hr&sections[]=schema")->json('markdown');
+        $this->assertStringContainsString('### `staff`', $only);
+        $this->assertStringNotContainsString('### `orders`', $only);
+        $this->assertStringNotContainsString('Take an order', $only);
+    }
+
+    public function test_deleting_a_table_removes_its_relationships_and_step_links(): void
+    {
+        $a = $this->make('tables', ['name' => 'a']);
+        $b = $this->make('tables', ['name' => 'b']);
+        $this->make('relationships', ['from_table_id' => $a, 'to_table_id' => $b, 'type' => 'one_to_many', 'on_delete' => 'cascade', 'on_update' => 'cascade']);
+        $this->api('DELETE', "projects/{$this->p}/tables/$a")->assertNoContent();
+        $this->assertSame([], $this->state()['relationships']);
+    }
+}

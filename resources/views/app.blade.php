@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="csrf-token" content="{{ csrf_token() }}">
+<title>AI DB Modeler</title>
+<link rel="stylesheet" href="{{ route('ai-db-modeler.asset', 'app.css') }}">
+<script>window.ADM = { base: @json($base) + '/api', home: @json(url('/')) };</script>
+<script src="{{ route('ai-db-modeler.asset', 'app.js') }}"></script>
+<script defer src="{{ route('ai-db-modeler.asset', 'alpine.min.js') }}"></script>
+</head>
+<body>
+@verbatim
+<div x-data="modeler()" x-init="init()" x-cloak class="app">
+  <header class="top">
+    <strong class="brand">AI DB Modeler</strong>
+    <select x-model.number="pid" @change="loadProject()">
+      <option value="">— choose a database —</option>
+      <template x-for="p in projects" :key="p.id"><option :value="p.id" x-text="p.name"></option></template>
+    </select>
+    <button @click="newProject()">+ New database</button>
+    <button @click="renameProject()" x-show="s">Rename</button>
+    <button class="danger" @click="deleteProject()" x-show="s">Delete</button>
+    <span class="grow"></span>
+    <span class="toast" x-show="msg" x-text="msg" :class="{err: msgErr}"></span>
+    <button class="primary" x-show="s" @click="openGraph()">⛶ Graph (full screen)</button>
+  </header>
+
+  <template x-if="!s"><main class="empty"><h2>No database selected</h2><p>Create a new database design, or choose one above.</p></main></template>
+
+  <template x-if="s">
+  <div class="body">
+    <nav class="tabs">
+      <template x-for="t in tabs" :key="t[0]">
+        <button :class="{on: tab===t[0]}" @click="tab=t[0]; if(t[0]==='norm') loadNorm(); if(t[0]==='ai') loadAi()" x-text="t[1]"></button>
+      </template>
+    </nav>
+
+    <!-- 0 TAGS -->
+    <main x-show="tab==='tags'">
+      <h2>Tags</h2>
+      <p class="hint">Tags group tables and scenarios (sales, hr, billing…). In the 3D graph each tag becomes a layer; the order below is the layer order.</p>
+      <div class="card" x-show="!s.tags.length"><em>No tags yet. Add the first one below.</em></div>
+      <template x-for="(t,i) in s.tags" :key="t.id">
+        <div class="row">
+          <input type="color" x-model="t.color" @change="save('tags',t)">
+          <input x-model="t.name" @change="save('tags',t)" placeholder="Tag name">
+          <input class="wide" x-model="t.description" @change="save('tags',t)" placeholder="Description (optional)">
+          <span class="count" x-text="tagUse(t.id)"></span>
+          <button @click="moveTag(i,-1)" :disabled="i===0">↑</button>
+          <button @click="moveTag(i,1)" :disabled="i===s.tags.length-1">↓</button>
+          <button class="danger" @click="del('tags',t,'Delete tag '+t.name+'?')">✕</button>
+        </div>
+      </template>
+      <div class="row add">
+        <input type="color" x-model="nt.color"><input x-model="nt.name" placeholder="New tag name" @keydown.enter="addTag()">
+        <input class="wide" x-model="nt.description" placeholder="Description (optional)" @keydown.enter="addTag()">
+        <button class="primary" @click="addTag()">Add tag</button>
+      </div>
+    </main>
+
+    <!-- 1 TABLES -->
+    <main x-show="tab==='tables'" class="split">
+      <aside>
+        <div class="row add"><input x-model="ntable" placeholder="new_table_name" @keydown.enter="addTable()"><button class="primary" @click="addTable()">Add</button></div>
+        <template x-for="t in s.tables" :key="t.id">
+          <div class="item" :class="{on: t.id===tid}" @click="tid=t.id">
+            <b x-text="t.name"></b>
+            <span class="dots"><template x-for="g in t.tag_ids" :key="g"><i :style="'background:'+tagColor(g)"></i></template></span>
+            <small x-text="t.fields.length+' fields'"></small>
+          </div>
+        </template>
+      </aside>
+      <section x-show="table">
+        <template x-if="table">
+        <div>
+          <div class="row">
+            <label>Table name <input x-model="table.name" @change="save('tables',table)"></label>
+            <label class="chk"><input type="checkbox" x-model="table.auto_id" @change="save('tables',table)"> auto <code>id</code></label>
+            <label class="chk"><input type="checkbox" x-model="table.has_timestamps" @change="save('tables',table)"> timestamps</label>
+            <label class="chk"><input type="checkbox" x-model="table.soft_deletes" @change="save('tables',table)"> soft deletes</label>
+            <span class="grow"></span>
+            <button class="danger" @click="del('tables',table,'Delete table '+table.name+' with its fields and relationships?')">Delete table</button>
+          </div>
+          <label>Description <textarea rows="2" x-model="table.description" @change="save('tables',table)"></textarea></label>
+          <label class="ai">AI instructions for this table <textarea rows="3" x-model="table.ai_instructions" @change="save('tables',table)" placeholder="Anything the AI must know to build this table: conventions, business rules, seed data, model behaviour…"></textarea></label>
+          <div class="tagpick">Tags:
+            <template x-for="g in s.tags" :key="g.id">
+              <label class="pill" :style="table.tag_ids.includes(g.id) ? 'background:'+g.color+';color:#fff' : ''">
+                <input type="checkbox" :checked="table.tag_ids.includes(g.id)" @change="toggleTag(table,g.id)"><span x-text="g.name"></span>
+              </label>
+            </template>
+            <em x-show="!s.tags.length">Define tags in the Tags tab first.</em>
+          </div>
+
+          <h3>Fields</h3>
+          <div class="fields">
+            <div class="fh"><span>Name</span><span>Type</span><span>Length</span><span>Default</span><span title="Null">Null</span><span>PK</span><span>Uniq</span><span>Idx</span><span>Uns</span><span></span></div>
+            <template x-for="f in table.fields" :key="f.id">
+              <div class="frow">
+                <div class="fr">
+                  <input x-model="f.name" @change="save('fields',f)">
+                  <select x-model="f.type" @change="save('fields',f)"><template x-for="ty in s.types" :key="ty"><option x-text="ty"></option></template></select>
+                  <input x-model="f.length" @change="save('fields',f)" :placeholder="f.type==='decimal'?'10,2':f.type==='string'?'255':''">
+                  <input x-model="f.default" @change="save('fields',f)">
+                  <input type="checkbox" x-model="f.nullable" @change="save('fields',f)">
+                  <input type="checkbox" x-model="f.is_primary" @change="save('fields',f)">
+                  <input type="checkbox" x-model="f.is_unique" @change="save('fields',f)">
+                  <input type="checkbox" x-model="f.is_indexed" @change="save('fields',f)">
+                  <input type="checkbox" x-model="f.is_unsigned" @change="save('fields',f)">
+                  <span><button class="mini" @click="f._open=!f._open" :class="{on:f.ai_instructions||f.description}" title="Description and AI instructions">✎</button>
+                  <button class="mini danger" @click="del('fields',f,'Delete field '+f.name+'?')">✕</button></span>
+                </div>
+                <div class="fx" x-show="f._open">
+                  <label x-show="f.type==='enum'">Enum values (comma separated) <input x-model="f.options" @change="save('fields',f)"></label>
+                  <label>Description <input x-model="f.description" @change="save('fields',f)"></label>
+                  <label class="ai">AI instructions for this field <textarea rows="2" x-model="f.ai_instructions" @change="save('fields',f)" placeholder="e.g. Store money in cents, validate with a regex, generate with faker->…"></textarea></label>
+                </div>
+              </div>
+            </template>
+          </div>
+          <button @click="addField()">+ Add field</button>
+
+          <h3>Indexes &amp; constraints</h3>
+          <template x-for="c in table.constraints" :key="c.id">
+            <div class="row">
+              <select x-model="c.kind" @change="save('constraints',c)"><template x-for="k in ['index','unique','primary','fulltext','check']"><option x-text="k"></option></template></select>
+              <input x-model="c.name" @change="save('constraints',c)" placeholder="name (optional)">
+              <template x-if="c.kind!=='check'"><input class="wide" :value="(c.columns||[]).join(', ')" @change="c.columns=$event.target.value.split(',').map(x=>x.trim()).filter(Boolean); save('constraints',c)" placeholder="columns, comma separated"></template>
+              <template x-if="c.kind==='check'"><input class="wide" x-model="c.expression" @change="save('constraints',c)" placeholder="expression, e.g. price >= 0"></template>
+              <input class="wide" x-model="c.ai_instructions" @change="save('constraints',c)" placeholder="AI instructions">
+              <button class="danger" @click="del('constraints',c,'Delete this constraint?')">✕</button>
+            </div>
+          </template>
+          <button @click="addConstraint()">+ Add index / constraint</button>
+
+          <h3>Relationships of this table</h3>
+          <template x-for="r in relsOf(table.id)" :key="r.id"><div class="rel" x-text="relText(r)"></div></template>
+          <em x-show="!relsOf(table.id).length">None yet — define them in the Relationships tab.</em>
+        </div>
+        </template>
+      </section>
+      <section x-show="!table" class="empty"><p>Select or add a table.</p></section>
+    </main>
+
+    <!-- 2 RELATIONSHIPS -->
+    <main x-show="tab==='rels'">
+      <h2>Relationships</h2>
+      <p class="hint">The <b>parent</b> ("one") side comes first. For one-to-many the foreign key lives on the child table. Many-to-many creates a junction table.</p>
+      <template x-for="r in s.relationships" :key="r.id">
+        <div class="card">
+          <div class="row">
+            <select x-model.number="r.from_table_id" @change="save('relationships',r)"><template x-for="t in s.tables" :key="t.id"><option :value="t.id" x-text="t.name"></option></template></select>
+            <select x-model="r.type" @change="save('relationships',r)">
+              <option value="one_to_many">has many →</option><option value="one_to_one">has one →</option><option value="many_to_many">⇄ many-to-many</option>
+            </select>
+            <select x-model.number="r.to_table_id" @change="save('relationships',r)"><template x-for="t in s.tables" :key="t.id"><option :value="t.id" x-text="t.name"></option></template></select>
+            <span class="grow"></span><button class="danger" @click="del('relationships',r,'Delete this relationship?')">✕</button>
+          </div>
+          <div class="row">
+            <label x-show="r.type!=='many_to_many'">FK column <input x-model="r.fk_name" @change="save('relationships',r)" :placeholder="fkDefault(r)"></label>
+            <label x-show="r.type==='many_to_many'">Junction table <input x-model="r.pivot_table" @change="save('relationships',r)" placeholder="auto"></label>
+            <label x-show="r.type!=='many_to_many'" class="chk"><input type="checkbox" x-model="r.nullable" @change="save('relationships',r)"> FK nullable</label>
+            <label>On delete <select x-model="r.on_delete" @change="save('relationships',r)"><template x-for="a in actions"><option x-text="a"></option></template></select></label>
+            <label>On update <select x-model="r.on_update" @change="save('relationships',r)"><template x-for="a in actions"><option x-text="a"></option></template></select></label>
+            <label class="wide">Label <input x-model="r.label" @change="save('relationships',r)" placeholder="e.g. author of the post"></label>
+          </div>
+          <label class="ai">AI instructions <textarea rows="2" x-model="r.ai_instructions" @change="save('relationships',r)"></textarea></label>
+        </div>
+      </template>
+      <div class="row add"><button class="primary" @click="addRel()" :disabled="s.tables.length<1">+ Add relationship</button><em x-show="!s.tables.length">Add tables first.</em></div>
+    </main>
+
+    <!-- 3 NORMALIZED -->
+    <main x-show="tab==='norm'">
+      <h2>Normalized view</h2>
+      <p class="hint">What the database will really contain: keys only, foreign keys as columns, many-to-many as junction tables.</p>
+      <div class="row">
+        <label class="chk"><input type="checkbox" x-model="normAll" @change="loadNorm()"> show all columns</label>
+        <template x-for="g in s.tags" :key="g.id"><button class="pill" :class="{sel: normTags.includes(g.id)}" :style="normTags.includes(g.id)?'background:'+g.color+';color:#fff':''" @click="toggleIn(normTags,g.id)" x-text="g.name"></button></template>
+      </div>
+      <div class="cards">
+        <template x-for="t in normFiltered()" :key="t.id">
+          <div class="ntable" :class="{virtual:t.virtual}">
+            <h4><span x-text="t.name"></span> <small x-show="t.virtual">junction</small>
+              <span class="dots"><template x-for="g in t.tag_ids" :key="g"><i :style="'background:'+tagColor(g)"></i></template></span></h4>
+            <template x-for="c in t.columns" :key="c.name">
+              <div class="ncol">
+                <b class="key" x-text="c.key"></b><span x-text="c.name"></span>
+                <small x-text="c.type+(c.nullable?' ?':'')+(c.unique&&!c.key.includes('PK')?' uniq':'')"></small>
+                <small class="ref" x-show="c.references" x-text="'→ '+c.references"></small>
+              </div>
+            </template>
+          </div>
+        </template>
+      </div>
+      <h3>Foreign keys</h3>
+      <table class="grid"><thead><tr><th>Table</th><th>Column</th><th>References</th><th>On delete</th><th>On update</th></tr></thead>
+        <tbody><template x-for="e in norm.edges" :key="e.relationship_id+e.column+e.from"><tr>
+          <td x-text="nname(e.from)"></td><td x-text="e.column"></td><td x-text="e.references"></td><td x-text="e.on_delete"></td><td x-text="e.on_update"></td></tr></template></tbody></table>
+    </main>
+
+    <!-- 5 SCENARIOS -->
+    <main x-show="tab==='scen'" class="split">
+      <aside>
+        <div class="row add"><input x-model="nscen" placeholder="New scenario name" @keydown.enter="addScenario()"><button class="primary" @click="addScenario()">Add</button></div>
+        <template x-for="sc in s.scenarios" :key="sc.id"><div class="item" :class="{on: sc.id===sid}" @click="sid=sc.id"><b x-text="sc.name"></b><small x-text="sc.steps.length+' steps'"></small></div></template>
+        <em x-show="!s.tags.length">Scenarios need a tag — add one in the Tags tab.</em>
+      </aside>
+      <section x-show="scen">
+        <template x-if="scen"><div>
+          <div class="row"><label class="wide">Name <input x-model="scen.name" @change="save('scenarios',scen)"></label><button class="danger" @click="del('scenarios',scen,'Delete scenario '+scen.name+'?')">Delete</button>
+            <button @click="openGraph(scen.id)">Show in graph</button></div>
+          <label>Description — how a user would use the finished database to get something done <textarea rows="3" x-model="scen.description" @change="save('scenarios',scen)"></textarea></label>
+          <label class="ai">AI instructions for the generated test <textarea rows="2" x-model="scen.ai_instructions" @change="save('scenarios',scen)" placeholder="e.g. Use Pest, fake the payment gateway, assert the stock table decreases…"></textarea></label>
+          <div class="tagpick">Tags (at least one):
+            <template x-for="g in s.tags" :key="g.id"><label class="pill" :style="scen.tag_ids.includes(g.id) ? 'background:'+g.color+';color:#fff' : ''">
+              <input type="checkbox" :checked="scen.tag_ids.includes(g.id)" @change="toggleTag(scen,g.id,'scenarios',$event)"><span x-text="g.name"></span></label></template>
+          </div>
+          <h3>Steps</h3>
+          <template x-for="(st,i) in scen.steps" :key="st.id">
+            <div class="card step">
+              <div class="row"><b class="num" x-text="i+1"></b><input class="wide" x-model="st.title" @change="saveStep(st)" placeholder="Step title">
+                <button @click="moveStep(i,-1)" :disabled="i===0">↑</button><button @click="moveStep(i,1)" :disabled="i===scen.steps.length-1">↓</button>
+                <button class="danger" @click="del('steps',st,'Delete this step?')">✕</button></div>
+              <label>What happens in this step <textarea rows="2" x-model="st.description" @change="saveStep(st)"></textarea></label>
+              <div class="tagpick">Tables highlighted:
+                <template x-for="t in s.tables" :key="t.id"><label class="pill" :class="{sel: stepHas(st,t.id)}"><input type="checkbox" :checked="stepHas(st,t.id)" @change="toggleStepTable(st,t.id)"><span x-text="t.name"></span></label></template>
+              </div>
+              <template x-for="x in st.tables" :key="x.id"><label class="effect"><b x-text="tname(x.id)"></b> is affected how?
+                <input x-model="x.effect" @change="saveStep(st)" placeholder="e.g. a new row is inserted with status=pending"></label></template>
+            </div>
+          </template>
+          <button @click="addStep()">+ Add step</button>
+        </div></template>
+      </section>
+      <section x-show="!scen" class="empty"><p>Select or add a scenario.</p></section>
+    </main>
+
+    <!-- 4 AI -->
+    <main x-show="tab==='ai'">
+      <h2>AI build instructions</h2>
+      <label>Instructions that apply to the whole database <textarea rows="3" x-model="s.project.ai_instructions" @change="saveProject()" placeholder="Framework version, naming conventions, ID strategy, tenancy, soft-delete policy…"></textarea></label>
+      <label>Description <textarea rows="2" x-model="s.project.description" @change="saveProject()"></textarea></label>
+      <div class="row">
+        <span>Include:</span>
+        <label class="chk"><input type="checkbox" x-model="aiSchema" @change="loadAi()"> schema</label>
+        <label class="chk"><input type="checkbox" x-model="aiTests" @change="loadAi()"> scenarios as tests</label>
+        <span>Only tags:</span>
+        <template x-for="g in s.tags" :key="g.id"><button class="pill" :class="{sel: aiTags.includes(g.id)}" :style="aiTags.includes(g.id)?'background:'+g.color+';color:#fff':''" @click="toggleIn(aiTags,g.id); loadAi()" x-text="g.name"></button></template>
+        <span class="grow"></span>
+        <button class="primary" @click="copyAi()">Copy</button><button @click="downloadAi()">Download .md</button>
+      </div>
+      <textarea class="md" readonly x-model="ai"></textarea>
+    </main>
+  </div>
+  </template>
+
+  <!-- GRAPH -->
+  <div class="graph" x-show="graphOpen" x-cloak x-ref="graphBox">
+    <div class="gbar">
+      <b>Graph</b>
+      <div class="seg"><button :class="{on:gmode==='2d'}" @click="setMode('2d')">2D</button><button :class="{on:gmode==='3d'}" @click="setMode('3d')">3D (tags = layers)</button></div>
+      <label class="chk"><input type="checkbox" x-model="gnorm" @change="graphData()"> normalized (junction tables)</label>
+      <label class="chk"><input type="checkbox" x-model="gcols" @change="graphData()"> show columns</label>
+      <select x-model.number="gscen" @change="gstep=-1; redraw()"><option value="0">Scenario highlight: none</option>
+        <template x-for="sc in s.scenarios" :key="sc.id"><option :value="sc.id" x-text="sc.name"></option></template></select>
+      <template x-if="gscenObj()"><span class="stepper"><button @click="stepTo(gstep-1)" :disabled="gstep<=-1">◀</button>
+        <span x-text="gstep<0 ? 'all steps' : 'Step '+(gstep+1)+'/'+gscenObj().steps.length"></span>
+        <button @click="stepTo(gstep+1)" :disabled="gstep>=gscenObj().steps.length-1">▶</button></span></template>
+      <span class="grow"></span>
+      <button @click="relayout()">Re-layout</button>
+      <button @click="toggleFull()">Full screen</button>
+      <button class="danger" @click="closeGraph()">Close</button>
+    </div>
+    <div class="gtags">Filter by tag:
+      <template x-for="g in s.tags" :key="g.id"><button class="pill" :class="{sel: gtags.includes(g.id)}" :style="gtags.includes(g.id)?'background:'+g.color+';color:#fff':''" @click="toggleIn(gtags,g.id); redraw()" x-text="g.name"></button></template>
+      <button class="mini" @click="gtags=[]; redraw()" x-show="gtags.length">clear</button>
+      <span class="hint" x-text="gmode==='3d' ? 'Drag to rotate · wheel to zoom · right-drag to pan' : 'Drag a table to move it · drag background to pan · wheel to zoom'"></span>
+    </div>
+    <div class="gstage" x-ref="stage"><canvas x-ref="cv"></canvas>
+      <div class="gnote" x-show="gnote()" x-html="gnote()"></div>
+      <div class="ginfo" x-show="ginfo" x-html="ginfo"></div></div>
+  </div>
+</div>
+@endverbatim
+</body>
+</html>
