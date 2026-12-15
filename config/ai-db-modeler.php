@@ -7,6 +7,9 @@ return [
     // Who may use it. Add 'can:something' to restrict further.
     'middleware' => ['web', 'auth'],
 
+    // Where each user's saved key map is stored: <disk>/ai-db-modeler/keymaps/u<user id>.json. null = the default filesystem disk.
+    'keymap_disk' => null,
+
     // Column types offered in the field editor.
     'types' => [
         'id', 'bigInteger', 'integer', 'smallInteger', 'tinyInteger', 'string', 'text', 'longText',

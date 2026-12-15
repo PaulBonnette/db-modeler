@@ -1,5 +1,6 @@
 <?php
 
+use AiDbModeler\Http\Controllers\KeymapController;
 use AiDbModeler\Http\Controllers\PageController;
 use AiDbModeler\Http\Controllers\ProjectController;
 use AiDbModeler\Http\Controllers\ResourceController;
@@ -14,6 +15,10 @@ Route::prefix(config('ai-db-modeler.prefix'))
             ->where('file', 'alpine\.min\.js|app\.js|app\.css')->name('asset');
 
         Route::prefix('api')->group(function () {
+            Route::get('keymap', [KeymapController::class, 'show']);
+            Route::put('keymap', [KeymapController::class, 'update']);
+            Route::delete('keymap', [KeymapController::class, 'destroy']);
+
             Route::get('projects', [ProjectController::class, 'index']);
             Route::post('projects', [ProjectController::class, 'store']);
             Route::put('projects/{project}', [ProjectController::class, 'update']);

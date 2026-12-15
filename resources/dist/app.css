@@ -57,3 +57,10 @@ textarea.md{height:62vh;font-family:ui-monospace,monospace;font-size:12.5px;marg
 .gnote{left:12px;bottom:12px;border-color:#f59e0b}.ginfo{right:12px;top:12px}.gnote ul{margin:6px 0 0;padding-left:18px}.gnote p,.ginfo p{margin:4px 0}
 .gctl{margin-left:auto;display:flex;gap:10px;align-items:center;flex-wrap:wrap}.gctl label{margin:0;color:#94a3b8}.gctl select{padding:2px 6px}.gctl input[type=range]{width:90px;vertical-align:middle;padding:0}.gctl .status{color:#fbbf24}
 .tagnav{display:inline-flex;gap:6px;align-items:center;color:#e5e7eb;margin-right:10px}.tagnav b{min-width:90px;text-align:center;color:#22d3ee}
+
+.kmap{position:absolute;right:12px;top:12px;bottom:12px;width:min(560px,92vw);background:#0b1220f5;border:1px solid #374151;border-radius:10px;padding:12px 14px;overflow:auto;z-index:6;font-size:13px}
+.kmap h5{margin:12px 0 4px;color:#94a3b8;font-size:11px;text-transform:uppercase;letter-spacing:.06em}.kmhead{display:flex;gap:8px;align-items:center}
+.kmrow{display:grid;grid-template-columns:150px 1fr auto;gap:8px;align-items:center;padding:3px 0;border-top:1px solid #1e293b}.kmlabel{color:#e5e7eb}
+.chips{display:flex;flex-wrap:wrap;gap:4px}.chip{display:inline-flex;align-items:center;gap:4px;background:#1f2937;border:1px solid #374151;border-radius:6px;padding:1px 4px 1px 8px;color:#22d3ee}
+.chip button{border:0;background:none;padding:0 3px;color:#94a3b8}.kmbtns{display:flex;gap:4px}.kmbtns button{padding:1px 8px;font-size:12px}.listen{color:#facc15;font-weight:600}
+.kmfoot{margin-top:14px;position:sticky;bottom:0;background:#0b1220;padding:8px 0}.graph label.btn{display:inline-block;margin:0;padding:4px 10px;border:1px solid #374151;border-radius:6px;background:#1f2937;color:#e5e7eb;cursor:pointer;font-size:14px}

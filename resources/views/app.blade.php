@@ -275,6 +275,7 @@
         <button @click="stepTo(gstep+1)" :disabled="gstep>=gscenObj().steps.length-1">▶</button></span></template>
       <span class="grow"></span>
       <button x-show="gmode==='3d'" @click="gaction('reset')">Reset view</button>
+      <button :class="{on: kmOpen}" @click="kmOpen=!kmOpen; if(!kmOpen) stopCapture()">Key map<span x-show="kmDirty"> •</span></button>
       <button @click="relayout()">Re-layout</button>
       <button @click="toggleFull()">Full screen</button>
       <button class="danger" @click="closeGraph()">Close</button>
@@ -293,7 +294,36 @@
         <span class="hint status" x-show="gstatus" x-text="gstatus"></span>
       </span>
     </div>
-    <div class="gstage" x-ref="stage"><canvas x-ref="cv"></canvas>
+    <div class="gstage" x-ref="stage">
+    <div class="kmap" x-show="kmOpen" x-cloak>
+      <div class="kmhead"><b>Key map</b><span class="grow"></span>
+        <div class="seg"><button :class="{on:kmTab==='keyboard'}" @click="stopCapture(); kmTab='keyboard'">Keyboard</button><button :class="{on:kmTab==='gamepad'}" @click="stopCapture(); kmTab='gamepad'">Controller</button></div>
+        <button @click="kmOpen=false; stopCapture()">✕</button></div>
+      <p class="hint">Click <b>+ Add</b> to give an action another input, or <b>Change</b> to replace its inputs, then press the key / button (or push a stick). Esc cancels. The mouse is not remappable.</p>
+      <template x-for="grp in kmGroups()" :key="grp.name">
+        <div><h5 x-text="grp.name"></h5>
+          <template x-for="a in grp.actions" :key="a.id">
+            <div class="kmrow">
+              <span class="kmlabel" x-text="a.label"></span>
+              <span class="chips">
+                <template x-for="sp in (km[kmTab][a.id]||[])" :key="sp"><span class="chip"><span x-text="inputLabel(kmTab, sp)"></span><button @click="unbind(kmTab, a.id, sp)" title="Remove">✕</button></span></template>
+                <em x-show="!(km[kmTab][a.id]||[]).length">not set</em>
+              </span>
+              <template x-if="capture && capture.action===a.id && capture.scheme===kmTab"><span class="listen" x-text="kmTab==='keyboard' ? 'Press a key…' : 'Press a button or push a stick…'"></span></template>
+              <template x-if="!(capture && capture.action===a.id && capture.scheme===kmTab)"><span class="kmbtns"><button @click="startCapture(kmTab, a.id, 'add')">+ Add</button><button @click="startCapture(kmTab, a.id, 'replace')">Change</button></span></template>
+            </div>
+          </template></div>
+      </template>
+      <div class="row" x-show="kmTab==='gamepad'"><label class="chk">Stick dead zone <input type="range" min="0" max="0.6" step="0.01" x-model.number="km.settings.deadzone" @input="kmDirty=true; applyKm()"> <span x-text="Math.round(km.settings.deadzone*100)+'%'"></span></label></div>
+      <div class="row kmfoot">
+        <button class="primary" :disabled="!kmDirty" @click="saveKm()">Save to my profile</button>
+        <button @click="exportKm()">Export file…</button>
+        <label class="btn">Import file…<input type="file" accept="application/json,.json" @change="importKm($event)" hidden></label>
+        <button class="danger" @click="resetKm(kmTab)">Reset <span x-text="kmTab==='keyboard'?'keyboard':'controller'"></span> to defaults</button>
+        <span class="hint" x-show="kmDirty">Unsaved changes</span>
+      </div>
+    </div>
+<canvas x-ref="cv"></canvas>
       <div class="gnote" x-show="gnote()" x-html="gnote()"></div>
       <div class="ginfo" x-show="ginfo" x-html="ginfo"></div></div>
   </div>
