@@ -449,7 +449,7 @@
         </div>
         <div class="tbody" x-show="ptab==='info'">
           <div class="ttags"><span class="hint">Tags — click to filter / unfilter:</span>
-            <template x-for="id in psel.tags" :key="id"><button class="pill" :class="{sel: gtags.includes(id)}" :style="'border-color:'+tagColor(id)+';'+(gtags.includes(id)?'background:'+tagColor(id)+';color:#fff':'')" @click="toggleTagFilter(id)" x-text="(gtags.includes(id)?'✓ ':'')+tagName(id)"></button></template>
+            <template x-for="id in psel.tags" :key="id"><button class="pill" :class="{sel: gtagName===tagName(id)}" :style="'border-color:'+tagColor(id)+';'+(gtagName===tagName(id)?'background:'+tagColor(id)+';color:#fff':'')" @click="selectTagClick(id)" x-text="tagName(id)" title="Select this tag (click again to deselect)"></button></template>
             <em x-show="!psel.tags.length" class="hint">none</em></div>
           <template x-if="ptable"><div>
             <p class="desc" x-text="ptable.description || 'No description.'"></p>

@@ -386,7 +386,7 @@ function modeler() { return {
   async openGraph(scenId = 0) {
     this.graphOpen = true; this.g2d = false; this.gmode = '3d'; if (scenId) { this.gscen = scenId; this.gstep = -1; }
     await this.$nextTick();
-    if (!G) G = new Graph(this.$refs.cv, this.$refs.stage, { select: x => this.onSelect(x), tagClick: id => this.toggleTagFilter(id), moved: n => this.persistPos([n]), tag2d: d => this.tag2d(d), status: t => this.gstatus = t, action: a => this.gaction(a) });
+    if (!G) G = new Graph(this.$refs.cv, this.$refs.stage, { select: x => this.onSelect(x), tagClick: id => this.selectTagClick(id), moved: n => this.persistPos([n]), tag2d: d => this.tag2d(d), status: t => this.gstatus = t, action: a => this.gaction(a) });
     if (!this.kmLoaded) await this.loadKm();
     this.setControl(); G.resize(); await this.graphData(); G.resetSession(); // opening the graph always starts fresh
     try { await this.$refs.graphBox.requestFullscreen?.(); } catch {}
@@ -565,6 +565,11 @@ function modeler() { return {
   fieldFlags(f) { return [f.is_primary && 'PK', f.is_unique && 'UNIQUE', f.is_indexed && 'INDEX', f.nullable && 'NULL'].filter(Boolean).join(' '); },
   fieldType(f) { return f.type + (f.length ? '(' + f.length + ')' : '') + (f.type === 'enum' && f.options ? ' [' + f.options + ']' : ''); },
   /** Clicking a tag (a chip or a layer caption) filters the graph to it, or removes that filter. */
+  /** Click on a tag (layer tab or chip): it becomes the selected tag, which the 2D view then shows. No camera change. */
+  selectTagClick(id) {
+    if (this.g2d) { this.gtags = [id]; G.curTag = id; G.sel = G.selEdge = null; this.redraw(); return; } // 2D always shows exactly one tag
+    G.selectTag(id);
+  },
   toggleTagFilter(id) { this.toggleIn(this.gtags, id); this.redraw(); G?.pruneSelection(); },
   clearSel() { G?.selectNode(null, false); },
   goto(id) { // Parents / Children links: select that table and bring it to the middle
@@ -753,6 +758,8 @@ class Graph {
   keepVisible(p) { // only slide the view when the thing is near or past the edge of the screen
     if (p.x < this.W * .12 || p.x > this.W * .88 || p.y < this.H * .12 || p.y > this.H * .88) this.panToScreen(p.x, p.y);
   }
+  /** Select a tag (click again to deselect): the others fade; the camera does not move. */
+  selectTag(id) { this.curTag = this.curTag === id ? null : id; this.sel = this.selEdge = null; this.changed(); }
   capAt(x, y) { return this.caps.find(c => x >= c.x && x <= c.x + c.w && y >= c.y && y <= c.y + c.h)?.tag ?? null; }
   /** Slide the view so a table is in the middle. */
   centerOn(id) { this.refresh(); const i = this.instFor(id); if (i) this.panToScreen(i.p.x, i.p.y); }
@@ -836,9 +843,14 @@ class Graph {
       const focus = tag == null || tag === t, k = focus ? 1 : .35;
       ctx.beginPath(); q.forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)); ctx.closePath();
       ctx.globalAlpha = .09 * k; ctx.fillStyle = col; ctx.fill(); ctx.globalAlpha = (focus && tag != null ? .95 : .6) * k; ctx.strokeStyle = col; ctx.lineWidth = focus && tag != null ? 3 : 1.5; ctx.stroke(); ctx.globalAlpha = k;
-      const fs = Math.max(11, 15 * q[0].s), cap = (this.filter.includes(t) ? '✓ ' : '') + (this.tags.find(g => g.id === t)?.name || 'untagged');
-      ctx.fillStyle = col; ctx.font = `600 ${fs}px system-ui`; ctx.fillText(cap, q[3].x + 6, q[3].y - 8); ctx.globalAlpha = 1;
-      if (t) this.caps.push({x: q[3].x + 6, y: q[3].y - 8 - fs, w: ctx.measureText(cap).width, h: fs + 4, tag: t});
+      // a tab on top of the layer: always readable, even when the layer is seen edge-on; clicking it selects the tag without moving the camera
+      const fs = 13, cap = (this.filter.includes(t) ? '✓ ' : '') + (this.tags.find(g => g.id === t)?.name || 'untagged');
+      ctx.font = `600 ${fs}px system-ui`; const w = ctx.measureText(cap).width + 18, h = fs + 10, on = tag === t;
+      const cx = Math.max(w / 2 + 4, Math.min(this.W - w / 2 - 4, (q[0].x + q[1].x) / 2)), top = Math.max(4, Math.min(this.H - h - 4, Math.min(q[0].y, q[1].y) - h - 6));
+      ctx.globalAlpha = 1; ctx.beginPath(); ctx.roundRect(cx - w / 2, top, w, h, 6); ctx.fillStyle = on ? col : '#0f172a'; ctx.fill();
+      ctx.lineWidth = on ? 3 : 1.5; ctx.strokeStyle = on ? '#fff' : col; ctx.stroke();
+      ctx.fillStyle = on ? '#fff' : col; ctx.textBaseline = 'middle'; ctx.fillText(cap, cx - w / 2 + 9, top + h / 2 + 1); ctx.textBaseline = 'alphabetic';
+      if (t != null) this.caps.push({x: cx - w / 2, y: top, w, h, tag: t});
     });
 
     const by = new Map(); this.inst.forEach(i => (by.get(i.n.id) || by.set(i.n.id, []).get(i.n.id)).push(i));
