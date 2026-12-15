@@ -25,7 +25,6 @@
     <span class="badge-ro" x-show="s && !canEdit" x-text="canNotes ? 'Read-only · you can edit notes' : 'Read-only'"></span>
     <span class="grow"></span>
     <span class="toast" x-show="msg" x-text="msg" :class="{err: msgErr}"></span>
-    <button class="primary" x-show="s" @click="openGraph()">⛶ Graph (full screen)</button>
   </header>
 
   <template x-if="!s"><main class="empty"><h2>No database selected</h2><p>Create a new database design, or choose one above.</p></main></template>
@@ -34,7 +33,7 @@
   <div class="body">
     <nav class="tabs">
       <template x-for="t in tabs" :key="t[0]">
-        <button :class="{on: tab===t[0]}" @click="tab=t[0]; if(t[0]==='norm') loadNorm(); if(t[0]==='ai') loadAi()" x-text="t[1]"></button>
+        <button :class="{on: tab===t[0]}" @click="if(t[0]==='view') return openGraph(); tab=t[0]; if(t[0]==='norm') loadNorm(); if(t[0]==='ai') loadAi()" x-text="t[1]"></button>
       </template>
     </nav>
 
@@ -374,8 +373,8 @@
   <!-- GRAPH -->
   <div class="graph" x-show="graphOpen" x-cloak x-ref="graphBox">
     <div class="gbar">
-      <b>Graph</b>
-      <div class="seg"><button :class="{on:gmode==='2d'}" @click="setMode('2d')">2D</button><button :class="{on:gmode==='3d'}" @click="setMode('3d')">3D (tags = layers)</button></div>
+      <b>View</b>
+      <label class="chk" title="Flatten the current tag into a 2D diagram. Uncheck to return to the 3D view."><input type="checkbox" :checked="g2d" @change="set2d($event.target.checked)"> 2D view of current tag</label>
       <label class="chk"><input type="checkbox" x-model="gnorm" @change="graphData()"> normalized (junction tables)</label>
       <label class="chk"><input type="checkbox" x-model="gcols" @change="graphData()"> show columns</label>
       <select x-model.number="gscen" @change="gstep=-1; redraw()"><option value="0">Scenario highlight: none</option>

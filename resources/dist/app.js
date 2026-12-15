@@ -161,7 +161,7 @@ const SAVE = {
 
 function modeler() { return {
   projects: [], pid: '', s: null, tab: 'tags', msg: '', msgErr: false, _t: null,
-  tabs: [['tags','0 · Tags'],['tables','1 · Tables & fields'],['rels','2 · Relationships'],['norm','3 · Normalized view'],['ai','4 · AI instructions'],['scen','5 · Scenarios']],
+  tabs: [['tags','0 · Tags'],['tables','1 · Tables & fields'],['rels','2 · Relationships'],['norm','3 · Normalized view'],['ai','4 · AI instructions'],['scen','5 · Scenarios'],['view','6 · View']],
   actions: ['restrict','cascade','set null','no action'],
   ttab: 'fields', aiEdit: null, tableAi: '', rnew: {parent: '', child: ''}, showPaste: false, pasteText: '', pasteReplace: false,
   nt: {name:'', color:'#3b82f6', description:''}, ntable: '', nscen: '', tid: null, sid: null,
@@ -169,7 +169,7 @@ function modeler() { return {
   ai: '', aiSchema: true, aiTests: true, aiTags: [],
   graphOpen: false, gstatus: '', gtagName: '', psel: null, ptab: 'info', ptable: null, pparents: [], pchildren: [], sedge: '', gcontrol: localStorage.getItem('adm.control') || 'mouse', gsens: +(localStorage.getItem('adm.sens') || 1), ginvert: localStorage.getItem('adm.invert') === '1',
   km: mergeKeymap(null), kmOpen: false, kmTab: 'keyboard', padInfo: '', kmDirty: false, kmLoaded: false, capture: null, // key map
-  schemes: Object.entries(CONTROL_SCHEMES).map(([id, c]) => ({id, label: c.label})), gmode: '2d', gnorm: false, gcols: true, gtags: [], gscen: 0, gstep: -1, ginfo: '',
+  schemes: Object.entries(CONTROL_SCHEMES).map(([id, c]) => ({id, label: c.label})), gmode: '3d', g2d: false, g2dSaved: [], gnorm: false, gcols: true, gtags: [], gscen: 0, gstep: -1, ginfo: '',
 
   /* ---------- plumbing ---------- */
   get canEdit() { return (this.s?.access ?? 'edit') === 'edit'; },
@@ -197,7 +197,7 @@ function modeler() { return {
     localStorage.setItem('adm.pid', this.pid);
     await this.reload();
     this.tid = this.s.tables[0]?.id ?? null; this.sid = this.s.scenarios[0]?.id ?? null;
-    this.normTags = []; this.aiTags = []; this.gtags = []; this.gscen = 0; this.gstep = -1;
+    this.normTags = []; this.aiTags = []; this.gtags = []; this.g2d = false; this.gmode = '3d'; this.gscen = 0; this.gstep = -1;
   },
   async reload() {
     const open = new Set((this.s?.tables || []).flatMap(t => t.fields.filter(f => f._open).map(f => f.id)));
@@ -384,9 +384,9 @@ function modeler() { return {
 
   /* ---------- graph ---------- */
   async openGraph(scenId = 0) {
-    this.graphOpen = true; if (scenId) { this.gscen = scenId; this.gstep = -1; }
+    this.graphOpen = true; this.g2d = false; this.gmode = '3d'; if (scenId) { this.gscen = scenId; this.gstep = -1; }
     await this.$nextTick();
-    if (!G) G = new Graph(this.$refs.cv, this.$refs.stage, { select: x => this.onSelect(x), tagClick: id => this.toggleTagFilter(id), moved: n => this.persistPos([n]), status: t => this.gstatus = t, action: a => this.gaction(a) });
+    if (!G) G = new Graph(this.$refs.cv, this.$refs.stage, { select: x => this.onSelect(x), tagClick: id => this.toggleTagFilter(id), moved: n => this.persistPos([n]), tag2d: d => this.tag2d(d), status: t => this.gstatus = t, action: a => this.gaction(a) });
     if (!this.kmLoaded) await this.loadKm();
     this.setControl(); G.resize(); await this.graphData(); G.resetSession(); // opening the graph always starts fresh
     try { await this.$refs.graphBox.requestFullscreen?.(); } catch {}
@@ -504,8 +504,24 @@ function modeler() { return {
   controlHint() { return CONTROL_SCHEMES[this.gcontrol]?.hint(this.gmode) || ''; },
   gaction(a) {
     if (a === 'reset') { G.resetView(); G.draw(); }
-    else if (a === 'toggle') this.setMode(this.gmode === '3d' ? '2d' : '3d');
+    else if (a === 'toggle') this.set2d(!this.g2d);
     else if (this.gscenObj()) this.stepTo(this.gstep + (a === 'next' ? 1 : -1));
+  },
+  /** 2D view of the current tag; unchecking goes back to the 3D view with the previous tag filter. */
+  set2d(on) {
+    if (on === this.g2d) return;
+    if (on) {
+      const id = G.curTag ?? this.gtags[0] ?? this.s.tags[0]?.id;
+      if (id == null) { this.flash('Add a tag first: the 2D view shows one tag.', true); return; }
+      this.g2dSaved = [...this.gtags]; this.gtags = [id]; G.curTag = id;
+    } else this.gtags = this.g2dSaved;
+    this.g2d = on; this.setMode(on ? '2d' : '3d');
+  },
+  /** Previous / next tag while in the 2D view. */
+  tag2d(d) {
+    const ids = this.s.tags.map(t => t.id); if (!ids.length) return;
+    const k = ids.indexOf(this.gtags[0]); const id = ids[((k < 0 ? 0 : k) + d + ids.length) % ids.length];
+    this.gtags = [id]; G.curTag = id; G.sel = G.selEdge = null; this.redraw();
   },
   setMode(m) { const was = this.gmode; this.gmode = m; this.redraw(); if (was !== m) G.resetSession(); }, // leaving or entering 3D starts fresh
   gscenObj() { return this.s.scenarios.find(x => x.id === this.gscen); },
@@ -759,6 +775,7 @@ class Graph {
   }
   /** Focus the next / previous tag (cycling through "all tags"), slide to it and select a table in it. */
   focusTag(d) {
+    if (this.cb.tag2d && this.mode === '2d') return this.cb.tag2d(d); // the 2D view shows one tag: step through them
     this.refresh();
     const ids = [null, ...this.tags.map(t => t.id).filter(id => (!this.filter.length || this.filter.includes(id)) && this.nodes.some(n => n.tags.includes(id) && this.isVis(n)))];
     const k = ids.indexOf(this.curTag);
