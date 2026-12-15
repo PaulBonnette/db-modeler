@@ -324,8 +324,56 @@
       </div>
     </div>
 <canvas x-ref="cv"></canvas>
+      <div class="rcol">
+      <template x-if="psel"><div class="tpanel">
+        <div class="thead"><b x-text="psel.name"></b><small x-show="psel.junction">junction table</small><span class="grow"></span>
+          <button class="mini" title="Deselect" @click="clearSel()">✕</button></div>
+        <div class="trel" x-show="sedge"><b>Relationship</b> <span x-text="sedge"></span></div>
+        <div class="ttabs">
+          <button :class="{on: ptab==='info'}" @click="ptab='info'">Information</button>
+          <button :class="{on: ptab==='fields'}" @click="ptab='fields'">Fields <i x-text="ptable ? ptable.fields.length : 0"></i></button>
+          <button :class="{on: ptab==='ai'}" @click="ptab='ai'">AI instructions</button>
+          <button :class="{on: ptab==='parents'}" @click="ptab='parents'">Parents <i x-text="pparents.length"></i></button>
+          <button :class="{on: ptab==='children'}" @click="ptab='children'">Children <i x-text="pchildren.length"></i></button>
+        </div>
+        <div class="tbody" x-show="ptab==='info'">
+          <div class="ttags"><span class="hint">Tags — click to filter / unfilter:</span>
+            <template x-for="id in psel.tags" :key="id"><button class="pill" :class="{sel: gtags.includes(id)}" :style="'border-color:'+tagColor(id)+';'+(gtags.includes(id)?'background:'+tagColor(id)+';color:#fff':'')" @click="toggleTagFilter(id)" x-text="(gtags.includes(id)?'✓ ':'')+tagName(id)"></button></template>
+            <em x-show="!psel.tags.length" class="hint">none</em></div>
+          <template x-if="ptable"><div>
+            <p class="desc" x-text="ptable.description || 'No description.'"></p>
+            <div class="flags"><span x-show="ptable.auto_id">auto id</span><span x-show="ptable.has_timestamps">timestamps</span><span x-show="ptable.soft_deletes">soft deletes</span>
+              <span x-text="ptable.fields.length+' fields'"></span><span x-text="pparents.length+' parents'"></span><span x-text="pchildren.length+' children'"></span></div>
+          </div></template>
+          <p class="desc" x-show="!ptable">Junction table created for a many-to-many relationship. It only holds the two keys that join its parents.</p>
+        </div>
+        <div class="tbody" x-show="ptab==='fields'">
+          <template x-if="ptable"><div>
+            <p class="hint" x-show="!ptable.fields.length">No fields yet.</p>
+            <template x-for="f in ptable.fields" :key="f.id"><div class="fcard">
+              <div class="fl"><b x-text="f.name"></b><small x-text="fieldType(f)"></small><span x-text="fieldFlags(f)"></span></div>
+              <p class="desc pre" x-show="f.description" x-text="f.description"></p>
+              <p class="ai pre" x-show="f.ai_instructions"><em>AI:</em> <span x-text="f.ai_instructions"></span></p>
+              <p class="hint" x-show="!f.ai_instructions">No AI instructions.</p>
+            </div></template>
+          </div></template>
+          <p class="desc" x-show="!ptable">A junction table has no designed fields; its columns are the two foreign keys.</p>
+        </div>
+        <div class="tbody" x-show="ptab==='ai'">
+          <template x-if="ptable && ptable.ai_instructions"><p class="desc pre ai" x-text="ptable.ai_instructions"></p></template>
+          <p class="hint" x-show="!ptable || !ptable.ai_instructions">No AI instructions for this table. Add them in the Tables tab.</p>
+        </div>
+        <div class="tbody" x-show="ptab==='parents'">
+          <p class="hint" x-show="!pparents.length">No parents: this table does not point at any other table.</p>
+          <template x-for="p in pparents" :key="p.id+p.text"><button class="link" @click="goto(p.id)"><span class="lname"><b x-text="p.name"></b><span class="dots"><template x-for="t in p.tags" :key="t"><i :style="'background:'+tagColor(t)"></i></template></span></span><small x-text="p.text"></small></button></template>
+        </div>
+        <div class="tbody" x-show="ptab==='children'">
+          <p class="hint" x-show="!pchildren.length">No children: no other table points at this one.</p>
+          <template x-for="p in pchildren" :key="p.id+p.text+p.kind"><button class="link" @click="goto(p.id)"><span class="lname"><b x-text="p.name"></b><em x-show="p.kind" x-text="p.kind"></em><span class="dots"><template x-for="t in p.tags" :key="t"><i :style="'background:'+tagColor(t)"></i></template></span></span><small x-text="p.text"></small></button></template>
+        </div>
+      </div></template>
       <div class="gnote" x-show="gnote()" x-html="gnote()"></div>
-      <div class="ginfo" x-show="ginfo" x-html="ginfo"></div></div>
+      </div></div>
   </div>
 </div>
 @endverbatim

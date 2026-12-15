@@ -151,7 +151,7 @@ function modeler() { return {
   nt: {name:'', color:'#3b82f6', description:''}, ntable: '', nscen: '', tid: null, sid: null,
   norm: {tables:[], edges:[]}, normAll: false, normTags: [],
   ai: '', aiSchema: true, aiTests: true, aiTags: [],
-  graphOpen: false, gstatus: '', gtagName: '', gcontrol: localStorage.getItem('adm.control') || 'mouse', gsens: +(localStorage.getItem('adm.sens') || 1), ginvert: localStorage.getItem('adm.invert') === '1',
+  graphOpen: false, gstatus: '', gtagName: '', psel: null, ptab: 'info', ptable: null, pparents: [], pchildren: [], sedge: '', gcontrol: localStorage.getItem('adm.control') || 'mouse', gsens: +(localStorage.getItem('adm.sens') || 1), ginvert: localStorage.getItem('adm.invert') === '1',
   km: mergeKeymap(null), kmOpen: false, kmTab: 'keyboard', kmDirty: false, kmLoaded: false, capture: null, // key map
   schemes: Object.entries(CONTROL_SCHEMES).map(([id, c]) => ({id, label: c.label})), gmode: '2d', gnorm: false, gcols: true, gtags: [], gscen: 0, gstep: -1, ginfo: '',
 
@@ -301,7 +301,7 @@ function modeler() { return {
   async openGraph(scenId = 0) {
     this.graphOpen = true; if (scenId) { this.gscen = scenId; this.gstep = -1; }
     await this.$nextTick();
-    if (!G) G = new Graph(this.$refs.cv, this.$refs.stage, { select: x => this.onSelect(x), moved: n => this.persistPos([n]), status: t => this.gstatus = t, action: a => this.gaction(a) });
+    if (!G) G = new Graph(this.$refs.cv, this.$refs.stage, { select: x => this.onSelect(x), tagClick: id => this.toggleTagFilter(id), moved: n => this.persistPos([n]), status: t => this.gstatus = t, action: a => this.gaction(a) });
     if (!this.kmLoaded) await this.loadKm();
     this.setControl(); G.resize(); await this.graphData(); G.resetSession(); // opening the graph always starts fresh
     try { await this.$refs.graphBox.requestFullscreen?.(); } catch {}
@@ -315,11 +315,11 @@ function modeler() { return {
       const n = await this.call('GET', this.p('/normalized' + (this.gcols ? '?all=1' : '')));
       nodes = n.tables.map(t => ({id: t.id, name: t.name, tags: t.tag_ids, junction: !!t.virtual, rel: t.relationship_id,
         cols: this.gcols ? t.columns.map(c => ({name: c.name, key: c.key})) : [], x: pos(t.id)?.pos_x ?? null, y: pos(t.id)?.pos_y ?? null}));
-      edges = n.edges.map(e => ({a: e.from, b: e.to, arrowB: true, text: `${n.tables.find(t => t.id === e.from)?.name}.${e.column} → ${e.references}`}));
+      edges = n.edges.map(e => ({a: e.from, b: e.to, parent: e.to, child: e.from, m2m: false, arrowB: true, text: `${n.tables.find(t => t.id === e.from)?.name}.${e.column} → ${e.references}`}));
       nodes.filter(x => x.junction).forEach(j => { const r = this.s.relationships.find(r => r.id === j.rel); j.ends = [r.from_table_id, r.to_table_id]; });
     } else {
       nodes = this.s.tables.map(t => ({id: t.id, name: t.name, tags: t.tag_ids, cols: this.gcols ? this.fieldCols(t) : [], x: t.pos_x ?? null, y: t.pos_y ?? null}));
-      edges = this.s.relationships.map(r => ({a: r.from_table_id, b: r.to_table_id, arrowB: r.type !== 'one_to_one', arrowA: r.type === 'many_to_many', text: this.relText(r)}));
+      edges = this.s.relationships.map(r => ({a: r.from_table_id, b: r.to_table_id, parent: r.from_table_id, child: r.to_table_id, m2m: r.type === 'many_to_many', arrowB: r.type !== 'one_to_one', arrowA: r.type === 'many_to_many', text: this.relText(r)}));
     }
     G.setData(nodes, edges, this.s.tags);
     this.persistPos(G.layout(false)); if (G.fitted) G.fit(); this.redraw();
@@ -418,25 +418,35 @@ function modeler() { return {
     G.nodes.filter(n => n.junction && n.ends.every(e => ids.has(e))).forEach(n => ids.add(n.id));
     return ids;
   },
-  redraw() { if (G) { G.setView(this.gmode, this.gtags, this.hlSet()); if (G.fitted) G.fit(); G.draw(); } },
+  redraw() { if (G) { G.setView(this.gmode, this.gtags, this.hlSet()); if (G.fitted) G.fit(); G.draw(); G.pruneSelection(); } },
   gnote() {
     const sc = this.gscenObj(); if (!sc) return '';
     if (this.gstep < 0) return `<b>${esc(sc.name)}</b><p>${esc(sc.description)}</p><p><i>All ${sc.steps.length} steps highlighted. Use ▶ to walk through them.</i></p>`;
     const st = sc.steps[this.gstep];
-    return `<b>${esc(sc.name)} — step ${this.gstep + 1}: ${esc(st.title)}</b><p>${esc(st.description)}</p><ul>` +
-      st.tables.map(t => `<li><b>${esc(this.tname(t.id))}</b>${t.effect ? ': ' + esc(t.effect) : ''}</li>`).join('') + '</ul>';
+    return `<b>${esc(sc.name)} — step ${this.gstep + 1} of ${sc.steps.length}: ${esc(st.title)}</b><p>${esc(st.description)}</p><ul>` +
+      st.tables.map(t => `<li class="${t.id === this.psel?.id ? 'me' : ''}"><b>${esc(this.tname(t.id))}</b>${t.effect ? ': ' + esc(t.effect) : ''}</li>`).join('') + '</ul>';
   },
   tagFocus(d) { G?.focusTag(d); },
   onSelect({node, edge, tag}) {
-    this.gtagName = tag?.name || '';
-    let h = '';
-    if (edge) h += `<b>Relationship</b><p>${esc(edge.text)}</p>`;
-    if (node) {
-      const t = this.s.tables.find(t => t.id === node.id);
-      const tags = node.tags.map(id => esc(this.s.tags.find(g => g.id === id)?.name)).join(', ') || 'no tags';
-      h += `<b>${esc(node.name)}</b>${node.junction ? ' <i>(junction)</i>' : ''}<p>${tags}</p>` + (t ? `<p>${esc(t.description)}</p><p>${t.fields.length} fields · ${this.relsOf(t.id).length} relationships</p>` : '');
-    }
-    this.ginfo = h;
+    this.gtagName = tag?.name || ''; this.sedge = edge?.text || '';
+    if (!node) { this.psel = null; this.ptable = null; this.pparents = []; this.pchildren = []; return; }
+    if (this.psel?.id !== node.id) this.ptab = 'info'; // a different table: back to the first tab
+    this.psel = {id: node.id, name: node.name, tags: [...node.tags], junction: !!node.junction};
+    this.ptable = this.s.tables.find(t => t.id === node.id) || null;
+    const item = (e, other, kind) => { const o = G.byId.get(other); return {id: other, name: o?.name ?? '?', tags: o?.tags ?? [], text: e.text, kind}; };
+    this.pparents = G.edges.filter(e => e.child === node.id && !e.m2m).map(e => item(e, e.parent, ''));
+    this.pchildren = G.edges.filter(e => e.parent === node.id && !e.m2m).map(e => item(e, e.child, ''))
+      .concat(G.edges.filter(e => e.m2m && (e.parent === node.id || e.child === node.id)).map(e => item(e, e.parent === node.id ? e.child : e.parent, 'many-to-many')));
+  },
+  tagName(id) { return this.s.tags.find(g => g.id === id)?.name ?? '?'; },
+  fieldFlags(f) { return [f.is_primary && 'PK', f.is_unique && 'UNIQUE', f.is_indexed && 'INDEX', f.nullable && 'NULL'].filter(Boolean).join(' '); },
+  fieldType(f) { return f.type + (f.length ? '(' + f.length + ')' : '') + (f.type === 'enum' && f.options ? ' [' + f.options + ']' : ''); },
+  /** Clicking a tag (a chip or a layer caption) filters the graph to it, or removes that filter. */
+  toggleTagFilter(id) { this.toggleIn(this.gtags, id); this.redraw(); G?.pruneSelection(); },
+  clearSel() { G?.selectNode(null, false); },
+  goto(id) { // Parents / Children links: select that table and bring it to the middle
+    if (!G.inst.some(i => i.n.id === id)) { this.gtags = []; this.redraw(); } // hidden by the filter: show everything again
+    G.selectNode(id, false); G.centerOn(id);
   },
 }; }
 
@@ -450,6 +460,7 @@ class Graph {
     this.nodes = []; this.edges = []; this.tags = []; this.mode = '2d'; this.filter = []; this.hl = null; this.byId = new Map();
     this.c2 = {zoom: .85, px: 0, py: 0}; this.c3 = {yaw: -.55, pitch: PITCH, zoom: .8, px: 0, py: 0};
     this.W = 800; this.H = 600; this.inst = []; this.layers = [];
+    this.caps = []; // clickable layer captions drawn in 3D: {x, y, w, h, tag}
     this.sel = null; this.selEdge = null; this.curTag = null; // selected table id, selected relationship index, focused tag id
     this.scheme = 'mouse'; this.opts = {sens: 1}; this.tickers = new Set(); this.stopScheme = null;
     this.keymap = clone(DEFAULT_KEYMAP); this.capturing = false; this.fitted = true; // fitted: the view is still the untouched default, so it re-fits when the window resizes
@@ -618,6 +629,16 @@ class Graph {
   keepVisible(p) { // only slide the view when the thing is near or past the edge of the screen
     if (p.x < this.W * .12 || p.x > this.W * .88 || p.y < this.H * .12 || p.y > this.H * .88) this.panToScreen(p.x, p.y);
   }
+  capAt(x, y) { return this.caps.find(c => x >= c.x && x <= c.x + c.w && y >= c.y && y <= c.y + c.h)?.tag ?? null; }
+  /** Slide the view so a table is in the middle. */
+  centerOn(id) { this.refresh(); const i = this.instFor(id); if (i) this.panToScreen(i.p.x, i.p.y); }
+  /** After the filter changes: drop a selection / focus that is no longer on screen. */
+  pruneSelection() {
+    if (this.dirty) this.build(); let ch = false;
+    if (this.sel != null && !this.inst.some(i => i.n.id === this.sel)) { this.sel = this.selEdge = null; ch = true; }
+    if (this.curTag != null && this.filter.length && !this.filter.includes(this.curTag)) { this.curTag = null; ch = true; }
+    if (ch) this.changed();
+  }
   /** Select the neighbouring table in the given screen direction, within the focused tag. */
   selectDir(dx, dy) {
     this.refresh();
@@ -682,6 +703,7 @@ class Graph {
     const hl = this.hl, three = this.mode === '3d', rel = this.related(), tag = this.curTag;
     if (!Number.isFinite(this.dist)) return;
 
+    this.caps = [];
     if (three) this.layers.forEach(t => { // layer planes, far to near
       const z = this.layerZ(t), vs = this.inst.filter(i => i.tag === t).map(i => i.n); if (!vs.length) return;
       const x0 = Math.min(...vs.map(n => n.x - n.w)) - 60, x1 = Math.max(...vs.map(n => n.x + n.w)) + 60, y0 = Math.min(...vs.map(n => n.y - n.h)) - 60, y1 = Math.max(...vs.map(n => n.y + n.h)) + 60;
@@ -689,7 +711,9 @@ class Graph {
       const focus = tag == null || tag === t, k = focus ? 1 : .35;
       ctx.beginPath(); q.forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)); ctx.closePath();
       ctx.globalAlpha = .09 * k; ctx.fillStyle = col; ctx.fill(); ctx.globalAlpha = (focus && tag != null ? .95 : .6) * k; ctx.strokeStyle = col; ctx.lineWidth = focus && tag != null ? 3 : 1.5; ctx.stroke(); ctx.globalAlpha = k;
-      ctx.fillStyle = col; ctx.font = `600 ${Math.max(11, 15 * q[0].s)}px system-ui`; ctx.fillText(this.tags.find(g => g.id === t)?.name || 'untagged', q[3].x + 6, q[3].y - 8); ctx.globalAlpha = 1;
+      const fs = Math.max(11, 15 * q[0].s), cap = (this.filter.includes(t) ? '✓ ' : '') + (this.tags.find(g => g.id === t)?.name || 'untagged');
+      ctx.fillStyle = col; ctx.font = `600 ${fs}px system-ui`; ctx.fillText(cap, q[3].x + 6, q[3].y - 8); ctx.globalAlpha = 1;
+      if (t) this.caps.push({x: q[3].x + 6, y: q[3].y - 8 - fs, w: ctx.measureText(cap).width, h: fs + 4, tag: t});
     });
 
     const by = new Map(); this.inst.forEach(i => (by.get(i.n.id) || by.set(i.n.id, []).get(i.n.id)).push(i));
@@ -755,7 +779,7 @@ class Graph {
     const cv = this.cv; let st = null;
     const pos = e => { const r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
     cv.addEventListener('contextmenu', e => e.preventDefault());
-    cv.addEventListener('mousedown', e => { const [x, y] = pos(e); st = {x, y, node: this.hit(x, y), pan: e.button === 2 || e.shiftKey, moved: false}; cv.style.cursor = 'grabbing'; });
+    cv.addEventListener('mousedown', e => { const [x, y] = pos(e); const node = this.hit(x, y); st = {x, y, node, cap: node ? null : this.capAt(x, y), pan: e.button === 2 || e.shiftKey, moved: false}; cv.style.cursor = 'grabbing'; });
     window.addEventListener('mousemove', e => {
       if (!st) return; const [x, y] = pos(e), dx = x - st.x, dy = y - st.y; st.x = x; st.y = y; if (Math.abs(dx) + Math.abs(dy) > 0) st.moved = true;
       const c = this.cam; this.stopGlide(); this.fitted = false;
@@ -767,9 +791,10 @@ class Graph {
     });
     window.addEventListener('mouseup', () => {
       if (!st) return; cv.style.cursor = 'grab';
-      if (st.node?.drag) { st.node.drag = false; this.cb.moved(st.node); } else if (!st.moved) this.selectNode(st.node?.id ?? null, false);
+      if (st.node?.drag) { st.node.drag = false; this.cb.moved(st.node); } else if (!st.moved) { if (st.cap != null) this.cb.tagClick?.(st.cap); else this.selectNode(st.node?.id ?? null, false); }
       st = null;
     });
+    cv.addEventListener('mousemove', e => { if (st) return; const [x, y] = pos(e); cv.style.cursor = this.hit(x, y) || this.capAt(x, y) != null ? 'pointer' : 'grab'; });
     cv.addEventListener('wheel', e => { e.preventDefault(); if (!this.mouseCam) return; const c = this.cam; this.fitted = false; c.zoom = this.clampZoom(c.zoom * Math.exp(-e.deltaY * .001)); this.draw(); }, {passive: false});
   }
 }
