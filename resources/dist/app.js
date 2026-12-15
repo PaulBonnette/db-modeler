@@ -941,9 +941,12 @@ class Graph {
     });
 
     const by = new Map(); this.inst.forEach(i => (by.get(i.n.id) || by.set(i.n.id, []).get(i.n.id)).push(i));
-    if (three) by.forEach(a => { // same table on several layers: join the copies
-      if (a.length > 1) { a.sort((p, q) => p.z - q.z); ctx.setLineDash([4, 5]); ctx.strokeStyle = '#94a3b8'; ctx.globalAlpha = .6 * this.alpha(a[0].n, hl, rel); ctx.lineWidth = 1;
-        ctx.beginPath(); a.forEach((i, k) => k ? ctx.lineTo(i.p.x, i.p.y) : ctx.moveTo(i.p.x, i.p.y)); ctx.stroke(); ctx.setLineDash([]); ctx.globalAlpha = 1; }
+    if (three) by.forEach(a => { // same table on several layers: a line joins the tops and a line joins the bottoms of all its copies (same x, y on every layer)
+      a = a.filter(i => this.visible(i)); if (a.length < 2) return; a.sort((p, q) => p.z - q.z);
+      const rs = a.map(i => this.rect(i)), al = Math.max(...a.map(i => this.alpha(i.n, hl, rel)));
+      ctx.globalAlpha = .85 * al; ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 2; ctx.lineJoin = 'round';
+      [0, 1].forEach(end => { ctx.beginPath(); rs.forEach((r, k) => { const x = r.x + r.w / 2, y = r.y + end * r.h; k ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }); ctx.stroke(); });
+      ctx.globalAlpha = 1;
     });
 
     let labelAt = null;
