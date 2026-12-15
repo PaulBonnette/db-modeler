@@ -385,14 +385,15 @@ function modeler() { return {
   /* ---------- graph ---------- */
   async openGraph(scenId = 0) {
     if (!this._esc) { this._esc = e => this.onEscape(e); addEventListener('keydown', this._esc); }
-    this.graphOpen = true; this.g2d = false; this.gmode = '3d'; if (scenId) { this.gscen = scenId; this.gstep = -1; }
+    this.graphOpen = true; this.g2d = false; this.gmode = '3d'; if (scenId) { this.gscen = scenId; this.gstep = 0; }
     await this.$nextTick();
     if (!G) G = new Graph(this.$refs.cv, this.$refs.stage, { select: x => this.onSelect(x), tagClick: id => this.selectTagClick(id), tagTo2d: id => this.tagTo2d(id), flatDone: () => this.set2d(true), moved: n => this.persistPos([n]), tag2d: d => this.tag2d(d), status: t => this.gstatus = t, action: a => this.gaction(a) });
     if (!this.kmLoaded) await this.loadKm();
     this.setControl(); G.resize(); await this.graphData(); G.resetSession(); // opening the graph always starts fresh
+    this.scenFocus();
     try { await this.$refs.graphBox.requestFullscreen?.(); navigator.keyboard?.lock?.(['Escape']).catch(() => {}); } catch {} // with Escape locked, it reaches the page; hold it to leave full screen
   },
-  closeGraph() { navigator.keyboard?.unlock?.(); this.graphOpen = false; this.kmOpen = false; this.stopCapture(); G?.setControl(null); if (document.fullscreenElement) document.exitFullscreen(); },
+  closeGraph() { G?.stopPulse(); navigator.keyboard?.unlock?.(); this.graphOpen = false; this.kmOpen = false; this.stopCapture(); G?.setControl(null); if (document.fullscreenElement) document.exitFullscreen(); },
   toggleFull() { document.fullscreenElement ? document.exitFullscreen() : this.$refs.graphBox.requestFullscreen?.(); },
   async graphData() {
     let nodes, edges;
@@ -534,7 +535,7 @@ function modeler() { return {
   },
   setMode(m) { const was = this.gmode; this.gmode = m; this.redraw(); if (was !== m) G.resetSession(); }, // leaving or entering 3D starts fresh
   gscenObj() { return this.s.scenarios.find(x => x.id === this.gscen); },
-  stepTo(i) { this.gstep = Math.max(-1, Math.min(this.gscenObj().steps.length - 1, i)); this.redraw(); },
+  stepTo(i) { this.gstep = Math.max(-1, Math.min(this.gscenObj().steps.length - 1, i)); this.redraw(); this.scenFocus(); },
   hlSet() {
     const sc = this.gscenObj(); if (!sc) return null;
     const steps = this.gstep < 0 ? sc.steps : [sc.steps[this.gstep]];
@@ -542,12 +543,21 @@ function modeler() { return {
     G.nodes.filter(n => n.junction && n.ends.every(e => ids.has(e))).forEach(n => ids.add(n.id));
     return ids;
   },
-  redraw() { if (G) { G.setView(this.gmode, this.gtags, this.hlSet()); if (G.fitted) G.fit(); G.draw(); G.pruneSelection(); } },
+  redraw() { if (G) { G.fx = this.fxList(); G.setView(this.gmode, this.gtags, this.hlSet()); if (G.fitted) G.fit(); G.draw(); G.pruneSelection(); } },
+  startScenario() { this.gstep = this.gscen ? 0 : -1; this.redraw(); this.scenFocus(); },
+  stopScenario() { this.gscen = 0; this.gstep = -1; this.redraw(); },
+  /** Slide the view to the tables of the current step. */
+  scenFocus() { if (G && this.gscen) G.focusHl(); },
+  /** What is said about each table in the current step, in order: the highlighted tables loop through it. */
+  fxList() {
+    const sc = this.gscenObj(); if (!sc || this.gstep < 0) return [];
+    return sc.steps[this.gstep].tables.map(t => ({id: t.id, text: t.effect || ''}));
+  },
   gnote() {
     const sc = this.gscenObj(); if (!sc) return '';
-    if (this.gstep < 0) return `<b>${esc(sc.name)}</b><p>${esc(sc.description)}</p><p><i>All ${sc.steps.length} steps highlighted. Use ▶ to walk through them.</i></p>`;
+    if (this.gstep < 0) return `<p>${esc(sc.description)}</p><p><i>All ${sc.steps.length} steps highlighted. Use ▶ to walk through them.</i></p>`;
     const st = sc.steps[this.gstep];
-    return `<b>${esc(sc.name)} — step ${this.gstep + 1} of ${sc.steps.length}: ${esc(st.title)}</b><p>${esc(st.description)}</p><ul>` +
+    return `<b>${esc(st.title)}</b><p>${esc(st.description)}</p><ul>` +
       st.tables.map(t => `<li class="${t.id === this.psel?.id ? 'me' : ''}"><b>${esc(this.tname(t.id))}</b>${t.effect ? ': ' + esc(t.effect) : ''}</li>`).join('') + '</ul>';
   },
   tagFocus(d) { G?.focusTag(d); },
@@ -607,7 +617,8 @@ function modeler() { return {
   /** Escape: leave the 2D view, else drop the selection. */
   onEscape(e) {
     if (e.key !== 'Escape' || !this.graphOpen || this.capture || this.aiEdit || this.kmOpen) return;
-    if (this.g2d) { e.preventDefault(); this.set2d(false); } else if (G.sel != null || G.curTag != null || G.selEdge != null) { G.sel = G.selEdge = G.curTag = null; G.changed(); }
+    if (this.g2d) { e.preventDefault(); this.set2d(false); } else if (this.gscen) this.stopScenario();
+    else if (G.sel != null || G.curTag != null || G.selEdge != null) { G.sel = G.selEdge = G.curTag = null; G.changed(); }
   },
   selectTagClick(id) {
     if (this.g2d) { this.gtags = [id]; G.curTag = id; G.sel = G.selEdge = null; this.redraw(); return; } // 2D always shows exactly one tag
@@ -630,7 +641,7 @@ const SEL = '#22d3ee', REL = '#facc15';
 class Graph {
   constructor(cv, stage, cb) {
     this.cv = cv; this.stage = stage; this.cb = cb; this.ctx = cv.getContext('2d');
-    this.nodes = []; this.edges = []; this.tags = []; this.mode = '2d'; this.filter = []; this.hl = null; this.byId = new Map();
+    this.nodes = []; this.edges = []; this.tags = []; this.mode = '2d'; this.filter = []; this.hl = null; this.fx = []; this.pt = 0; this.byId = new Map();
     this.c2 = {zoom: .85, px: 0, py: 0}; this.c3 = {yaw: YAW0, pitch: PITCH, zoom: .8, px: 0, py: 0};
     this.W = 800; this.H = 600; this.inst = []; this.layers = [];
     this.caps = []; // clickable layer captions drawn in 3D: {x, y, w, h, tag}
@@ -730,7 +741,17 @@ class Graph {
     });
     this.dirty = true; this.changed(false);
   }
-  setView(mode, filter, hl) { this.mode = mode; this.filter = filter; this.hl = hl; this.dirty = true; }
+  setView(mode, filter, hl) { this.mode = mode; this.filter = filter; this.hl = hl; this.dirty = true; if (hl) this.startPulse(); else this.stopPulse(); }
+  /** While a scenario is shown the highlighted tables pulse, and a spotlight walks through the step's tables, saying what happens to each. */
+  startPulse() { if (!this._pulseOff) this._pulseOff = this.tick(dt => { this.pt += dt; return true; }); }
+  stopPulse() { this._pulseOff?.(); this._pulseOff = null; }
+  spot() { const l = (this.fx || []).filter(f => this.hl?.has(f.id)); return l.length ? l[Math.floor(this.pt / 2.4) % l.length] : null; }
+  /** Glide so the highlighted tables sit in the middle of the drawing area. */
+  focusHl() {
+    this.refresh(); const is = this.inst.filter(i => this.hl?.has(i.n.id) && this.visible(i)); if (!is.length) return;
+    const xs = is.map(i => i.p.x), ys = is.map(i => i.p.y);
+    this.panToScreen((Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2);
+  }
 
   /* force layout; nodes with saved x/y stay put unless all=true. Returns the nodes that were placed. */
   layout(all) {
@@ -934,6 +955,7 @@ class Graph {
     });
 
     [...this.inst].sort((p, q) => q.p.d - p.p.d).forEach(i => { if (this.visible(i)) this.box(i, this.alpha(i.n, hl, rel), hl && hl.has(i.n.id), i.n.id === this.sel); });
+    if (hl) this.bubble();
     if (labelAt) { // the chosen relationship, written on top of everything
       const c = ctx; c.font = '600 13px system-ui'; const w = c.measureText(labelAt.text).width + 16;
       c.fillStyle = '#111827'; c.strokeStyle = REL; c.lineWidth = 1.5; c.beginPath(); c.roundRect(labelAt.x - w / 2, labelAt.y - 13, w, 26, 6); c.fill(); c.stroke();
@@ -966,6 +988,21 @@ class Graph {
     n.shown.forEach((k, j) => { c.fillStyle = k.key ? '#1d4ed8' : '#0f172a'; c.fillText(`${k.key ? k.key + ' ' : ''}${k.name}`, r.x + 9 * s, r.y + (24 + 8 + j * 16) * s); });
     if (n.more > 0) { c.fillStyle = '#64748b'; c.fillText(`… ${n.more} more`, r.x + 9 * s, r.y + (24 + 8 + n.shown.length * 16) * s); }
     c.textBaseline = 'alphabetic'; c.globalAlpha = 1;
+    if (lit && this.hl && this.pt) { // pulse; the spotlighted table sends out a wider ring
+      const sp = this.spot()?.id === n.id, k = sp ? (this.pt * 1.1) % 1 : 0, g = (sp ? 4 + 26 * k : 4 + 3 * (1 + Math.sin(this.pt * 4))) * s;
+      c.globalAlpha = Math.min(1, alpha) * (sp ? 1 - k : .55); c.strokeStyle = '#fbbf24'; c.lineWidth = sp ? 3 : 2;
+      c.beginPath(); c.roundRect(r.x - g, r.y - g, r.w + 2 * g, r.h + 2 * g, 8 * s + g); c.stroke(); c.globalAlpha = 1;
+    }
+  }
+  /** The speech bubble beside the spotlighted table: what the step does to it. */
+  bubble() {
+    const sp = this.spot(); if (!sp || !sp.text) return; const i = this.inst.filter(x => x.n.id === sp.id && this.visible(x)).sort((a, b) => a.p.d - b.p.d)[0]; if (!i) return;
+    const c = this.ctx, r = this.rect(i), words = sp.text.split(/\s+/), lines = []; let cur = ''; c.font = '12px system-ui';
+    words.forEach(w => { if (c.measureText(cur + ' ' + w).width > 230 && cur) { lines.push(cur); cur = w; } else cur = cur ? cur + ' ' + w : w; }); if (cur) lines.push(cur);
+    const w = Math.max(...lines.map(l => c.measureText(l).width)) + 20, h = lines.length * 16 + 14;
+    let x = r.x + r.w + 14; if (x + w > this.W - 6) x = Math.max(6, r.x - w - 14); const y = Math.max(6, Math.min(this.H - h - 6, r.y + r.h / 2 - h / 2));
+    c.globalAlpha = 1; c.fillStyle = '#1c1204'; c.strokeStyle = '#f59e0b'; c.lineWidth = 2; c.beginPath(); c.roundRect(x, y, w, h, 8); c.fill(); c.stroke();
+    c.fillStyle = '#fde68a'; c.textBaseline = 'middle'; lines.forEach((l, k) => c.fillText(l, x + 10, y + 14 + k * 16)); c.textBaseline = 'alphabetic';
   }
   hit(x, y) {
     return [...this.inst].sort((p, q) => p.p.d - q.p.d).find(i => { const r = this.rect(i); return this.visible(i) && x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h; })?.n || null;

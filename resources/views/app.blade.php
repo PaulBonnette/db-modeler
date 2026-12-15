@@ -377,11 +377,8 @@
       <label class="chk" title="Flatten the current tag into a 2D diagram. Uncheck to return to the 3D view."><input type="checkbox" :checked="g2d" @change="set2d($event.target.checked)"> 2D view of current tag</label>
       <label class="chk"><input type="checkbox" x-model="gnorm" @change="graphData()"> normalized (junction tables)</label>
       <label class="chk"><input type="checkbox" x-model="gcols" @change="graphData()"> show columns</label>
-      <select x-model.number="gscen" @change="gstep=-1; redraw()"><option value="0">Scenario highlight: none</option>
+      <select x-model.number="gscen" @change="startScenario()"><option value="0">Scenario highlight: none</option>
         <template x-for="sc in s.scenarios" :key="sc.id"><option :value="sc.id" x-text="sc.name"></option></template></select>
-      <template x-if="gscenObj()"><span class="stepper"><button @click="stepTo(gstep-1)" :disabled="gstep<=-1">◀</button>
-        <span x-text="gstep<0 ? 'all steps' : 'Step '+(gstep+1)+'/'+gscenObj().steps.length"></span>
-        <button @click="stepTo(gstep+1)" :disabled="gstep>=gscenObj().steps.length-1">▶</button></span></template>
       <span class="grow"></span>
       <button x-show="gmode==='3d'" @click="gaction('reset')">Reset view</button>
       <button :class="{on: kmOpen}" @click="kmOpen=!kmOpen; if(!kmOpen) stopCapture()">Key map<span x-show="kmDirty"> •</span></button>
@@ -404,7 +401,7 @@
         <span class="hint status" x-show="gstatus" x-text="gstatus"></span>
       </span>
     </div>
-    <div class="gstage" x-ref="stage">
+    <div class="gstage">
     <div class="kmap" x-show="kmOpen" x-cloak x-effect="if (kmOpen && kmTab==='gamepad') watchPads()">
       <div class="kmhead"><b>Key map</b><span class="grow"></span>
         <div class="seg"><button :class="{on:kmTab==='keyboard'}" @click="stopCapture(); kmTab='keyboard'">Keyboard</button><button :class="{on:kmTab==='gamepad'}" @click="stopCapture(); kmTab='gamepad'">Controller</button></div>
@@ -434,8 +431,17 @@
         <span class="hint" x-show="kmDirty">Unsaved changes</span>
       </div>
     </div>
-<canvas x-ref="cv"></canvas>
+<div class="cvwrap" x-ref="stage"><canvas x-ref="cv"></canvas></div>
       <div class="rcol">
+      <!-- scenario walk-through: above the side panel -->
+      <div class="scard" x-show="gscenObj()" x-cloak>
+        <div class="shead"><b x-text="gscenObj()?.name"></b><span class="grow"></span>
+          <button class="mini" @click="stepTo(gstep-1)" :disabled="gstep<=-1" title="Previous step">◀</button>
+          <span class="snum" x-text="gstep<0 ? 'all steps' : 'step '+(gstep+1)+' / '+(gscenObj()?.steps.length||0)"></span>
+          <button class="mini" @click="stepTo(gstep+1)" :disabled="gstep>=(gscenObj()?.steps.length||0)-1" title="Next step">▶</button>
+          <button class="mini" @click="stopScenario()" title="Stop the scenario and go back to the table data">✕</button></div>
+        <div class="sbody2" x-html="gnote()"></div>
+      </div>
       <!-- no table selected: statistics of the selected tag, or of the whole database -->
       <template x-if="!psel"><div class="tpanel stats">
         <template x-if="ptag"><div class="tbody sbody">
@@ -520,7 +526,6 @@
           <template x-for="p in pchildren" :key="p.id+p.text+p.kind"><button class="link" @click="goto(p.id)"><span class="lname"><b x-text="p.name"></b><em x-show="p.kind" x-text="p.kind"></em><span class="dots"><template x-for="t in p.tags" :key="t"><i :style="'background:'+tagColor(t)"></i></template></span></span><small x-text="p.text"></small></button></template>
         </div>
       </div></template>
-      <div class="gnote" x-show="gnote()" x-html="gnote()"></div>
       </div></div>
   </div>
 </div>
