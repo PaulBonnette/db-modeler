@@ -274,13 +274,15 @@
         <span x-text="gstep<0 ? 'all steps' : 'Step '+(gstep+1)+'/'+gscenObj().steps.length"></span>
         <button @click="stepTo(gstep+1)" :disabled="gstep>=gscenObj().steps.length-1">▶</button></span></template>
       <span class="grow"></span>
-      <button x-show="gmode==='3d'" @click="gaction('level')" title="Toggle between a level side view of the layers and the default tilt">Side view</button>
       <button x-show="gmode==='3d'" @click="gaction('reset')">Reset view</button>
       <button @click="relayout()">Re-layout</button>
       <button @click="toggleFull()">Full screen</button>
       <button class="danger" @click="closeGraph()">Close</button>
     </div>
-    <div class="gtags">Filter by tag:
+    <div class="gtags">
+      <span class="tagnav" title="Focus a tag: the other tables fade and the view slides to it">Focus tag
+        <button class="mini" @click="tagFocus(-1)">◀</button><b x-text="gtagName || 'all'"></b><button class="mini" @click="tagFocus(1)">▶</button></span>
+      Filter:
       <template x-for="g in s.tags" :key="g.id"><button class="pill" :class="{sel: gtags.includes(g.id)}" :style="gtags.includes(g.id)?'background:'+g.color+';color:#fff':''" @click="toggleIn(gtags,g.id); redraw()" x-text="g.name"></button></template>
       <button class="mini" @click="gtags=[]; redraw()" x-show="gtags.length">clear</button>
       <span class="gctl">

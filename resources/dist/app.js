@@ -1,68 +1,93 @@
 /* AI DB Modeler front end. Alpine app + a small canvas graph (2D, and 3D with tags as layers). No build step. */
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
-/* ---------- 3D/2D control schemes ----------
+/* ---------- control schemes ----------
  * To add a way of navigating the graph, add one entry here. It shows up in the "Controls" dropdown on its own.
  *   label : text in the dropdown
  *   hint  : (mode) => help text shown next to the dropdown
- *   start : (graph) => stopFn. Register a per-frame function with graph.tick(fn(dt) => bool) and call graph.nav(dt, v)
- *           from it; graph.cb.action('reset'|'prev'|'next'|'toggle') triggers app actions, graph.cb.status(text) shows a status line.
- * The mouse scheme is built into Graph (drag / wheel); in 3D the other schemes switch the mouse camera off.
+ *   start : (graph) => stopFn. Register a per-frame function with graph.tick(fn(dt) => bool) and drive the graph with:
+ *             graph.nav(dt, {px, py, rx, z})   move / orbit / zoom, each -1..1
+ *             graph.selectDir(dx, dy)           select the neighbouring table (in the focused tag)
+ *             graph.focusTag(+1 | -1)           focus next / previous tag and pan to it
+ *             graph.cycleEdge(+1 | -1)          select next / previous relationship of the selected table
+ *           graph.cb.action('reset'|'prev'|'next'|'toggle') triggers app actions; graph.cb.status(text) shows a status line.
+ * The mouse scheme is built into Graph (drag / wheel / click); in 3D the other schemes switch the mouse camera off.
+ * The 3D tilt is fixed on purpose: nobody needs to look up or down at tables.
  */
 const typing = e => /^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName || '');
 const CONTROL_SCHEMES = {
   mouse: {
     label: 'Mouse',
-    hint: m => m === '3d' ? 'Drag to rotate · wheel to zoom · right-drag or Shift-drag to pan' : 'Drag a table to move it · drag background to pan · wheel to zoom',
+    hint: m => m === '3d' ? 'Drag left / right to rotate · wheel to zoom · right-drag or Shift-drag to move · click a table to select it' : 'Drag a table to move it · drag background to move · wheel to zoom · click a table to select it',
     start: () => () => {},
   },
   keyboard: {
     label: 'Keyboard',
-    hint: () => '← → orbit · ↑ ↓ tilt (↑ = lower, toward a side view) · Q / E zoom out / in · W A S D move · L side view · R reset · [ ] scenario step',
+    hint: () => 'W A S D move · Q / E zoom out / in · Z / C rotate · arrow keys select a table in the focused tag · [ ] previous / next tag · , . previous / next relationship · N / P scenario step · R reset · M 2D ⇄ 3D',
     start(g) {
-      const down = new Set(), once = {'r': 'reset', 'l': 'level', '[': 'prev', ']': 'next', 'm': 'toggle'};
+      const down = new Set(), once = {'r': 'reset', 'n': 'next', 'p': 'prev', 'm': 'toggle'};
+      const dirs = {ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1]};
       const kd = e => {
         if (typing(e) || e.ctrlKey || e.metaKey || e.altKey) return;
         const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+        if (dirs[k]) { g.selectDir(...dirs[k]); e.preventDefault(); return; }
         if (once[k]) { if (!e.repeat) g.cb.action(once[k]); e.preventDefault(); return; }
-        if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'w', 'a', 's', 'd', 'q', 'e', '+', '-', '='].includes(k)) { down.add(k); e.preventDefault(); }
+        if (!e.repeat && (k === '[' || k === ']')) { g.focusTag(k === ']' ? 1 : -1); e.preventDefault(); return; }
+        if (!e.repeat && (k === ',' || k === '.')) { g.cycleEdge(k === '.' ? 1 : -1); e.preventDefault(); return; }
+        if (['w', 'a', 's', 'd', 'q', 'e', 'z', 'c', '+', '-', '='].includes(k)) { down.add(k); e.preventDefault(); }
       };
       const ku = e => down.delete(e.key.length === 1 ? e.key.toLowerCase() : e.key);
       const clear = () => down.clear();
       addEventListener('keydown', kd); addEventListener('keyup', ku); addEventListener('blur', clear);
       const stopTick = g.tick(dt => {
         const h = (a, b) => (down.has(a) ? 1 : 0) - (down.has(b) ? 1 : 0);
-        return g.nav(dt, {rx: h('ArrowRight', 'ArrowLeft'), ry: h('ArrowDown', 'ArrowUp'), px: h('a', 'd'), py: h('w', 's'), z: h('e', 'q') + h('+', '-') + h('=', '-')});
+        return g.nav(dt, {px: h('a', 'd'), py: h('w', 's'), rx: h('c', 'z'), z: h('e', 'q') + h('+', '-') + h('=', '-')});
       });
       return () => { removeEventListener('keydown', kd); removeEventListener('keyup', ku); removeEventListener('blur', clear); stopTick(); };
     },
   },
   gamepad: {
     label: 'Game controller (EasySMX / Xbox-style)',
-    hint: () => 'Left stick move · right stick ← → orbit, ↑ ↓ tilt (↑ = lower, toward a side view) · RT / LT zoom in / out · B side view · A reset · LB / RB scenario step · Y 2D ⇄ 3D',
+    hint: () => 'One stick moves (left / right / up / down) · other stick: up / down zoom, left / right rotate · D-pad selects a table in the focused tag · LB / RB previous / next tag · LT / RT previous / next relationship · A reset · X / B scenario step · Y 2D ⇄ 3D',
     start(g) {
       const DEAD = .15, dz = v => Math.abs(v) < DEAD ? 0 : Math.sign(v) * (Math.abs(v) - DEAD) / (1 - DEAD);
-      let prev = [], label = null;
+      const held = {}; let label = null;
       const pad = () => { const l = [...(navigator.getGamepads?.() || [])].filter(p => p && p.connected); return l.find(p => p.mapping === 'standard') || l[0] || null; };
       const status = () => g.cb.status(label ? `Controller connected: ${label}` : 'No controller found. Plug it in (EasySMX: X-input mode) and press any button on it.');
       const onConn = () => { label = null; status(); };
       addEventListener('gamepadconnected', onConn); addEventListener('gamepaddisconnected', onConn);
       status();
+      // fires once on press; with `repeat`, again every 140 ms after holding 350 ms (D-pad)
+      const press = (i, on, fn, repeat = false) => {
+        const t = performance.now(), h = held[i];
+        if (!on) { held[i] = null; return; }
+        if (!h) { held[i] = {next: t + 350}; fn(); } else if (repeat && t >= h.next) { h.next = t + 140; fn(); }
+      };
       const stopTick = g.tick(dt => {
         const p = pad();
         if ((p?.id ?? null) !== label) { label = p?.id ?? null; status(); }
         if (!p) return false;
-        const b = i => p.buttons[i]?.value ?? 0, ax = i => dz(p.axes[i] ?? 0);
-        const names = {0: 'reset', 1: 'level', 4: 'prev', 5: 'next', 3: 'toggle'};
-        Object.entries(names).forEach(([i, a]) => { const on = b(+i) > .5; if (on && !prev[i]) g.cb.action(a); prev[i] = on; });
-        return g.nav(dt, {px: -ax(0), py: -ax(1), rx: ax(2), ry: ax(3), z: b(7) - b(6) + (b(12) ? 1 : 0) - (b(13) ? 1 : 0)});
+        const b = i => p.buttons[i]?.value ?? 0, ax = i => dz(p.axes[i] ?? 0), on = i => b(i) > .5;
+        press('a', on(0), () => g.cb.action('reset'));
+        press('x', on(2), () => g.cb.action('prev'));
+        press('b', on(1), () => g.cb.action('next'));
+        press('y', on(3), () => g.cb.action('toggle'));
+        press('lb', on(4), () => g.focusTag(-1));
+        press('rb', on(5), () => g.focusTag(1));
+        press('lt', on(6), () => g.cycleEdge(-1));
+        press('rt', on(7), () => g.cycleEdge(1));
+        press('up', on(12), () => g.selectDir(0, -1), true);
+        press('down', on(13), () => g.selectDir(0, 1), true);
+        press('left', on(14), () => g.selectDir(-1, 0), true);
+        press('right', on(15), () => g.selectDir(1, 0), true);
+        // left stick moves, right stick: up / down zoom, left / right rotate
+        return g.nav(dt, {px: -ax(0), py: -ax(1), rx: ax(2), z: -ax(3)});
       });
       return () => { removeEventListener('gamepadconnected', onConn); removeEventListener('gamepaddisconnected', onConn); stopTick(); g.cb.status(''); };
     },
   },
 };
 
-const PITCH_MIN = .04, PITCH_MAX = 1.0, PITCH_DEFAULT = .35, PITCH_LEVEL = .04; // tilt range: from level (side view) to steeply above; never upside down, never rolled
 let G = null; // the graph lives outside Alpine so it is not wrapped in reactive proxies
 
 const SAVE = {
@@ -81,7 +106,7 @@ function modeler() { return {
   nt: {name:'', color:'#3b82f6', description:''}, ntable: '', nscen: '', tid: null, sid: null,
   norm: {tables:[], edges:[]}, normAll: false, normTags: [],
   ai: '', aiSchema: true, aiTests: true, aiTags: [],
-  graphOpen: false, gstatus: '', gcontrol: localStorage.getItem('adm.control') || 'mouse', gsens: +(localStorage.getItem('adm.sens') || 1), ginvert: localStorage.getItem('adm.invert') === '1',
+  graphOpen: false, gstatus: '', gtagName: '', gcontrol: localStorage.getItem('adm.control') || 'mouse', gsens: +(localStorage.getItem('adm.sens') || 1), ginvert: localStorage.getItem('adm.invert') === '1',
   schemes: Object.entries(CONTROL_SCHEMES).map(([id, c]) => ({id, label: c.label})), gmode: '2d', gnorm: false, gcols: true, gtags: [], gscen: 0, gstep: -1, ginfo: '',
 
   /* ---------- plumbing ---------- */
@@ -230,7 +255,7 @@ function modeler() { return {
   async openGraph(scenId = 0) {
     this.graphOpen = true; if (scenId) { this.gscen = scenId; this.gstep = -1; }
     await this.$nextTick();
-    if (!G) G = new Graph(this.$refs.cv, this.$refs.stage, { pick: n => this.pick(n), moved: n => this.persistPos([n]), status: t => this.gstatus = t, action: a => this.gaction(a) });
+    if (!G) G = new Graph(this.$refs.cv, this.$refs.stage, { select: x => this.onSelect(x), moved: n => this.persistPos([n]), status: t => this.gstatus = t, action: a => this.gaction(a) });
     this.setControl(); G.resize(); await this.graphData();
     try { await this.$refs.graphBox.requestFullscreen?.(); } catch {}
   },
@@ -243,11 +268,11 @@ function modeler() { return {
       const n = await this.call('GET', this.p('/normalized' + (this.gcols ? '?all=1' : '')));
       nodes = n.tables.map(t => ({id: t.id, name: t.name, tags: t.tag_ids, junction: !!t.virtual, rel: t.relationship_id,
         cols: this.gcols ? t.columns.map(c => ({name: c.name, key: c.key})) : [], x: pos(t.id)?.pos_x ?? null, y: pos(t.id)?.pos_y ?? null}));
-      edges = n.edges.map(e => ({a: e.from, b: e.to, arrowB: true}));
+      edges = n.edges.map(e => ({a: e.from, b: e.to, arrowB: true, text: `${n.tables.find(t => t.id === e.from)?.name}.${e.column} → ${e.references}`}));
       nodes.filter(x => x.junction).forEach(j => { const r = this.s.relationships.find(r => r.id === j.rel); j.ends = [r.from_table_id, r.to_table_id]; });
     } else {
       nodes = this.s.tables.map(t => ({id: t.id, name: t.name, tags: t.tag_ids, cols: this.gcols ? this.fieldCols(t) : [], x: t.pos_x ?? null, y: t.pos_y ?? null}));
-      edges = this.s.relationships.map(r => ({a: r.from_table_id, b: r.to_table_id, arrowB: r.type !== 'one_to_one', arrowA: r.type === 'many_to_many'}));
+      edges = this.s.relationships.map(r => ({a: r.from_table_id, b: r.to_table_id, arrowB: r.type !== 'one_to_one', arrowA: r.type === 'many_to_many', text: this.relText(r)}));
     }
     G.setData(nodes, edges, this.s.tags);
     this.persistPos(G.layout(false)); this.redraw();
@@ -269,7 +294,6 @@ function modeler() { return {
   controlHint() { return CONTROL_SCHEMES[this.gcontrol]?.hint(this.gmode) || ''; },
   gaction(a) {
     if (a === 'reset') { G.resetView(); G.draw(); }
-    else if (a === 'level') { if (this.gmode !== '3d') this.setMode('3d'); G.levelView(); }
     else if (a === 'toggle') this.setMode(this.gmode === '3d' ? '2d' : '3d');
     else if (this.gscenObj()) this.stepTo(this.gstep + (a === 'next' ? 1 : -1));
   },
@@ -291,32 +315,52 @@ function modeler() { return {
     return `<b>${esc(sc.name)} — step ${this.gstep + 1}: ${esc(st.title)}</b><p>${esc(st.description)}</p><ul>` +
       st.tables.map(t => `<li><b>${esc(this.tname(t.id))}</b>${t.effect ? ': ' + esc(t.effect) : ''}</li>`).join('') + '</ul>';
   },
-  pick(n) {
-    if (!n) { this.ginfo = ''; return; }
-    const t = this.s.tables.find(t => t.id === n.id);
-    const tags = n.tags.map(id => esc(this.s.tags.find(g => g.id === id)?.name)).join(', ') || 'no tags';
-    this.ginfo = `<b>${esc(n.name)}</b>${n.junction ? ' <i>(junction)</i>' : ''}<p>${tags}</p>` + (t ? `<p>${esc(t.description)}</p><p>${t.fields.length} fields · ${this.relsOf(t.id).length} relationships</p>` : '');
+  tagFocus(d) { G?.focusTag(d); },
+  onSelect({node, edge, tag}) {
+    this.gtagName = tag?.name || '';
+    let h = '';
+    if (edge) h += `<b>Relationship</b><p>${esc(edge.text)}</p>`;
+    if (node) {
+      const t = this.s.tables.find(t => t.id === node.id);
+      const tags = node.tags.map(id => esc(this.s.tags.find(g => g.id === id)?.name)).join(', ') || 'no tags';
+      h += `<b>${esc(node.name)}</b>${node.junction ? ' <i>(junction)</i>' : ''}<p>${tags}</p>` + (t ? `<p>${esc(t.description)}</p><p>${t.fields.length} fields · ${this.relsOf(t.id).length} relationships</p>` : '');
+    }
+    this.ginfo = h;
   },
 }; }
 
 /* ======================= canvas graph ======================= */
+const PITCH = .3;      // fixed 3D tilt
+const GAP = 300;       // distance between tag layers in 3D
+const SEL = '#22d3ee', REL = '#facc15';
 class Graph {
   constructor(cv, stage, cb) {
     this.cv = cv; this.stage = stage; this.cb = cb; this.ctx = cv.getContext('2d');
-    this.nodes = []; this.edges = []; this.tags = []; this.mode = '2d'; this.filter = []; this.hl = null;
-    this.c2 = {zoom: .85, px: 0, py: 0}; this.c3 = {yaw: -.55, pitch: PITCH_DEFAULT, zoom: .8, px: 0, py: 0};
-    this.W = 800; this.H = 600; this.inst = [];
-    this.scheme = 'mouse'; this.opts = {sens: 1, invert: false}; this.tickers = new Set(); this.stopScheme = null;
+    this.nodes = []; this.edges = []; this.tags = []; this.mode = '2d'; this.filter = []; this.hl = null; this.byId = new Map();
+    this.c2 = {zoom: .85, px: 0, py: 0}; this.c3 = {yaw: -.55, pitch: PITCH, zoom: .8, px: 0, py: 0};
+    this.W = 800; this.H = 600; this.inst = []; this.layers = [];
+    this.sel = null; this.selEdge = null; this.curTag = null; // selected table id, selected relationship index, focused tag id
+    this.scheme = 'mouse'; this.opts = {sens: 1}; this.tickers = new Set(); this.stopScheme = null;
     new ResizeObserver(() => { this.resize(); this.draw(); }).observe(stage);
     this.bind();
   }
   get mouseCam() { return this.mode === '2d' || this.scheme === 'mouse'; }
+  get cam() { return this.mode === '3d' ? this.c3 : this.c2; }
   setControl(id) {
     this.stopScheme?.(); this.stopScheme = null; this.scheme = id || 'mouse';
     if (id) this.stopScheme = CONTROL_SCHEMES[id]?.start(this) || null;
   }
-  resetView() { Object.assign(this.mode === '3d' ? this.c3 : this.c2, this.mode === '3d' ? {yaw: -.55, pitch: PITCH_DEFAULT, zoom: .8, px: 0, py: 0} : {zoom: .85, px: 0, py: 0}); }
-  levelView() { const c = this.c3; c.pitch = c.pitch > PITCH_LEVEL + .05 ? PITCH_LEVEL : PITCH_DEFAULT; this.draw(); }
+  resetView() {
+    this.stopGlide();
+    Object.assign(this.mode === '3d' ? this.c3 : this.c2, this.mode === '3d' ? {yaw: -.55, pitch: PITCH, zoom: .8, px: 0, py: 0} : {zoom: .85, px: 0, py: 0});
+  }
+  resize() {
+    const d = window.devicePixelRatio || 1, r = this.stage.getBoundingClientRect();
+    this.W = r.width; this.H = r.height; this.cv.width = r.width * d; this.cv.height = r.height * d;
+    this.ctx.setTransform(d, 0, 0, d, 0, 0);
+  }
+
+  /* ---- per-frame functions (used by the control schemes and by glides) ---- */
   /** Register a per-frame function (dt seconds) -> true when it moved the camera. Returns a function that unregisters it. */
   tick(fn) {
     this.tickers.add(fn);
@@ -332,31 +376,41 @@ class Graph {
     }
     return () => this.tickers.delete(fn);
   }
-  /** Move the camera by stick/key amounts in -1..1: rx orbits around the tables (3D), ry tilts (kept between level and steep, so tables never go sideways), px/py move, z zooms. */
+  /** Move the camera by stick/key amounts in -1..1: px/py move, rx orbits around the structure (3D), z zooms. The tilt is fixed. */
   nav(dt, v) {
+    if (!(v.rx || v.px || v.py || v.z)) return false;
     const c = this.cam, k = this.opts.sens;
-    if (!(v.rx || v.ry || v.px || v.py || v.z)) return false;
-    if (this.mode === '3d') { c.yaw += (v.rx || 0) * dt * 1.6 * k; c.pitch = Math.max(PITCH_MIN, Math.min(PITCH_MAX, c.pitch + (v.ry || 0) * dt * .9 * k)); }
-    c.px += (v.px || 0) * dt * 600 * k; c.py += (v.py || 0) * dt * 600 * k;
+    this.stopGlide();
+    if (this.mode === '3d') c.yaw += (v.rx || 0) * dt * 1.8 * k;
+    c.px += (v.px || 0) * dt * 1200 * k; c.py += (v.py || 0) * dt * 1200 * k;
     c.zoom = Math.max(.15, Math.min(4, c.zoom * Math.exp((v.z || 0) * dt * 1.5 * k)));
     return true;
   }
-  get cam() { return this.mode === '3d' ? this.c3 : this.c2; }
-  resize() {
-    const d = window.devicePixelRatio || 1, r = this.stage.getBoundingClientRect();
-    this.W = r.width; this.H = r.height; this.cv.width = r.width * d; this.cv.height = r.height * d;
-    this.ctx.setTransform(d, 0, 0, d, 0, 0);
+  stopGlide() { this._glide = null; this._glideOff?.(); this._glideOff = null; }
+  /** Smoothly slide the view so the screen point (x, y) ends up in the middle. */
+  panToScreen(x, y) {
+    const c = this.cam; this._glide = {tx: c.px - (x - this.W / 2), ty: c.py - (y - this.H / 2)};
+    if (this._glideOff) return;
+    this._glideOff = this.tick(dt => {
+      const g = this._glide, k = 1 - Math.exp(-dt * 9); if (!g) return false;
+      c.px += (g.tx - c.px) * k; c.py += (g.ty - c.py) * k;
+      if (Math.hypot(g.tx - c.px, g.ty - c.py) < .5) { c.px = g.tx; c.py = g.ty; this.stopGlide(); }
+      return true;
+    });
   }
+
+  /* ---- data ---- */
   setData(nodes, edges, tags) {
-    this.tags = tags; this.edges = edges; this.nodes = nodes;
-    const ctx = this.ctx; ctx.font = '600 13px system-ui';
+    this.tags = tags; this.edges = edges; this.nodes = nodes; this.byId = new Map(nodes.map(n => [n.id, n]));
+    this.sel = this.selEdge = this.curTag = null;
+    const ctx = this.ctx;
     nodes.forEach(n => {
       const shown = n.cols.slice(0, 14);
       ctx.font = '600 13px system-ui'; let w = ctx.measureText(n.name).width;
       ctx.font = '12px system-ui'; shown.forEach(c => w = Math.max(w, ctx.measureText(`${c.key ? c.key + ' ' : ''}${c.name}`).width));
       n.shown = shown; n.more = n.cols.length - shown.length; n.w = Math.max(90, w + 26); n.h = 28 + shown.length * 16 + (n.more > 0 ? 16 : 0);
     });
-    this.dirty = true;
+    this.dirty = true; this.changed(false);
   }
   setView(mode, filter, hl) { this.mode = mode; this.filter = filter; this.hl = hl; this.dirty = true; }
 
@@ -384,72 +438,158 @@ class Graph {
     this.dirty = true; return free;
   }
 
-  /* one drawn box per (table, layer). 2D: one per table. 3D: a copy on every tag layer the table has. */
+  /* ---- what is drawn: one box per (table, layer). 2D: one per table. 3D: a copy on every tag layer the table has. ---- */
+  isVis(n) { return !this.filter.length || n.tags.some(t => this.filter.includes(t)); }
   build() {
-    const f = this.filter, vis = n => !f.length || n.tags.some(t => f.includes(t));
-    const order = this.tags.map(t => t.id), rank = t => t === 0 ? 1e9 : order.indexOf(t);
+    const f = this.filter, order = this.tags.map(t => t.id), rank = t => t === 0 ? 1e9 : order.indexOf(t);
     this.inst = []; const used = new Set();
-    this.nodes.filter(vis).forEach(n => {
+    this.nodes.filter(n => this.isVis(n)).forEach(n => {
       let ts = n.tags.filter(t => !f.length || f.includes(t)).sort((a, b) => rank(a) - rank(b));
       if (this.mode === '2d' || !ts.length) ts = [ts[0] ?? 0];
       ts.forEach(t => { this.inst.push({n, tag: t}); used.add(t); });
     });
     this.layers = [...used].sort((a, b) => rank(a) - rank(b));
-    const L = this.layers.length, gap = 300;
-    this.inst.forEach(i => i.z = this.mode === '3d' ? (this.layers.indexOf(i.tag) - (L - 1) / 2) * gap : 0);
+    this.inst.forEach(i => i.z = this.layerZ(i.tag));
     const vn = this.inst.map(i => i.n);
     this.cx = vn.length ? vn.reduce((s, n) => s + n.x, 0) / vn.length : 0; this.cy = vn.length ? vn.reduce((s, n) => s + n.y, 0) / vn.length : 0;
     this.R = Math.max(300, ...this.inst.map(i => Math.hypot(i.n.x - this.cx, i.n.y - this.cy, i.z) + Math.hypot(i.n.w, i.n.h) / 2));
     this.dist = Math.max(1500, this.R * 2.4 + 300); // camera is always well outside the scene, so close-ups can't blow up
     this.dirty = false;
   }
+  layerZ(tag) { return this.mode === '3d' ? (this.layers.indexOf(tag) - (this.layers.length - 1) / 2) * GAP : 0; }
   proj(x, y, z) {
     const c = this.cam; x -= this.cx; y -= this.cy;
     if (this.mode === '2d') return {x: this.W / 2 + c.px + x * c.zoom, y: this.H / 2 + c.py + y * c.zoom, s: c.zoom, d: 0};
-    const cy = Math.cos(c.yaw), sy = Math.sin(c.yaw), cp = Math.cos(c.pitch), sp = Math.sin(c.pitch);
+    const cy = Math.cos(c.yaw), sy = Math.sin(c.yaw), cp = Math.cos(PITCH), sp = Math.sin(PITCH);
     const X = x * cy + z * sy, Z = -x * sy + z * cy, Y = y * cp - Z * sp, Z2 = y * sp + Z * cp, s = this.dist / Math.max(this.dist * .3, this.dist + Z2) * c.zoom;
     return {x: this.W / 2 + c.px + X * s, y: this.H / 2 + c.py + Y * s, s, d: Z2};
   }
+  refresh() { if (this.dirty) this.build(); this.inst.forEach(i => { i.p = this.proj(i.n.x, i.n.y, i.z); }); }
   color(i) { return this.tags.find(t => t.id === i.tag)?.color || '#64748b'; }
+  edgePair(e) { // which copies of the two tables an edge joins (closest layers)
+    const A = this.inst.filter(i => i.n.id === e.a), B = this.inst.filter(i => i.n.id === e.b); if (!A.length || !B.length) return null;
+    let best = [A[0], B[0]], bd = 1e9; A.forEach(a => B.forEach(b => { const d = Math.abs(a.z - b.z); if (d < bd) { bd = d; best = [a, b]; } }));
+    return best;
+  }
 
+  /* ---- selection: table, relationship, focused tag ---- */
+  changed(draw = true) {
+    if (draw) this.draw();
+    this.cb.select?.({node: this.sel != null ? this.byId.get(this.sel) : null, edge: this.selEdge != null ? this.edges[this.selEdge] : null,
+      tag: this.curTag != null ? this.tags.find(t => t.id === this.curTag) : null});
+  }
+  selectNode(id, pan = true) {
+    this.sel = id; this.selEdge = null; this.refresh();
+    const i = id != null && this.instFor(id);
+    if (pan && i) this.keepVisible(i.p);
+    this.changed();
+  }
+  instFor(id) { return this.inst.find(i => i.n.id === id && (this.curTag == null || i.tag === this.curTag)) || this.inst.find(i => i.n.id === id); }
+  keepVisible(p) { // only slide the view when the thing is near or past the edge of the screen
+    if (p.x < this.W * .12 || p.x > this.W * .88 || p.y < this.H * .12 || p.y > this.H * .88) this.panToScreen(p.x, p.y);
+  }
+  /** Select the neighbouring table in the given screen direction, within the focused tag. */
+  selectDir(dx, dy) {
+    this.refresh();
+    const tag = this.curTag, pool = this.inst.filter(i => tag == null || (this.mode === '3d' ? i.tag === tag : i.n.tags.includes(tag)));
+    if (!pool.length) return;
+    const cur = this.sel != null ? pool.find(i => i.n.id === this.sel) : null;
+    if (!cur) { // nothing selected yet: start with the table nearest the middle of the screen
+      const m = pool.reduce((a, b) => Math.hypot(a.p.x - this.W / 2, a.p.y - this.H / 2) <= Math.hypot(b.p.x - this.W / 2, b.p.y - this.H / 2) ? a : b);
+      return this.selectNode(m.n.id);
+    }
+    let best = null, bs = 1e18;
+    pool.forEach(c => {
+      if (c.n.id === cur.n.id) return;
+      const vx = c.p.x - cur.p.x, vy = c.p.y - cur.p.y, along = vx * dx + vy * dy, perp = Math.abs(vx * dy - vy * dx);
+      if (along <= 1 || perp > along * 1.7) return; // must lie in that direction (within ~60 degrees)
+      const score = along + perp * 2.2; if (score < bs) { bs = score; best = c; }
+    });
+    if (best) this.selectNode(best.n.id);
+  }
+  /** Focus the next / previous tag (cycling through "all tags"), slide to it and select a table in it. */
+  focusTag(d) {
+    this.refresh();
+    const ids = [null, ...this.tags.map(t => t.id).filter(id => (!this.filter.length || this.filter.includes(id)) && this.nodes.some(n => n.tags.includes(id) && this.isVis(n)))];
+    const k = ids.indexOf(this.curTag);
+    this.curTag = ids[((k < 0 ? 0 : k) + d + ids.length) % ids.length]; this.sel = this.selEdge = null;
+    if (this.curTag != null) {
+      const ns = this.nodes.filter(n => n.tags.includes(this.curTag) && this.isVis(n));
+      const cx = ns.reduce((s, n) => s + n.x, 0) / ns.length, cy = ns.reduce((s, n) => s + n.y, 0) / ns.length;
+      this.sel = ns.reduce((a, b) => Math.hypot(a.x - cx, a.y - cy) <= Math.hypot(b.x - cx, b.y - cy) ? a : b).id;
+      const p = this.proj(cx, cy, this.layerZ(this.curTag)); this.panToScreen(p.x, p.y);
+    }
+    this.changed();
+  }
+  /** Select the next / previous relationship of the selected table (of all tables if none is selected). */
+  cycleEdge(d) {
+    this.refresh();
+    const list = this.edges.map((e, i) => i).filter(i => { const e = this.edges[i]; return this.edgePair(e) && (this.sel == null || e.a === this.sel || e.b === this.sel); });
+    if (!list.length) return;
+    const k = list.indexOf(this.selEdge);
+    this.selEdge = k < 0 ? (d > 0 ? list[0] : list[list.length - 1]) : list[(k + d + list.length) % list.length];
+    const [a, b] = this.edgePair(this.edges[this.selEdge]); this.keepVisible({x: (a.p.x + b.p.x) / 2, y: (a.p.y + b.p.y) / 2});
+    this.changed();
+  }
+
+  /* ---- drawing ---- */
   draw() { if (!this._raf) this._raf = requestAnimationFrame(() => { this._raf = 0; this.paint(); }); }
+  related() { // tables joined to the selected table
+    const r = new Set(); if (this.sel != null) this.edges.forEach(e => { if (e.a === this.sel) r.add(e.b); if (e.b === this.sel) r.add(e.a); }); return r;
+  }
+  alpha(n, hl, rel) {
+    let a = 1;
+    const inTag = this.curTag == null || n.tags.includes(this.curTag);
+    if (hl) { if (!hl.has(n.id)) a = .2; }
+    else if (this.sel != null) a = (n.id === this.sel || rel.has(n.id)) ? 1 : (inTag ? .35 : .18); // the selected table and what it is joined to stand out
+    else if (!inTag) a = .22;                                                                             // a tag is focused: everything else is semi-transparent
+    if (this.selEdge != null) { const e = this.edges[this.selEdge]; a = (n.id === e.a || n.id === e.b) ? 1 : Math.min(a, .3); }
+    return a;
+  }
   paint() {
-    if (this.dirty) this.build();
-    this.c3.pitch = Math.max(PITCH_MIN, Math.min(PITCH_MAX, this.c3.pitch));
+    this.refresh(); this.c3.pitch = PITCH;
     const ctx = this.ctx; ctx.clearRect(0, 0, this.W, this.H);
-    const hl = this.hl, dim = n => hl && !hl.has(n.id), three = this.mode === '3d';
-    this.inst.forEach(i => { i.p = this.proj(i.n.x, i.n.y, i.z); });
+    const hl = this.hl, three = this.mode === '3d', rel = this.related(), tag = this.curTag;
     if (!Number.isFinite(this.dist)) return;
 
     if (three) this.layers.forEach(t => { // layer planes, far to near
-      const z = (this.layers.indexOf(t) - (this.layers.length - 1) / 2) * 300, vs = this.inst.filter(i => i.tag === t).map(i => i.n);
-      if (!vs.length) return;
+      const z = this.layerZ(t), vs = this.inst.filter(i => i.tag === t).map(i => i.n); if (!vs.length) return;
       const x0 = Math.min(...vs.map(n => n.x - n.w)) - 60, x1 = Math.max(...vs.map(n => n.x + n.w)) + 60, y0 = Math.min(...vs.map(n => n.y - n.h)) - 60, y1 = Math.max(...vs.map(n => n.y + n.h)) + 60;
       const q = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map(([x, y]) => this.proj(x, y, z)), col = this.tags.find(g => g.id === t)?.color || '#64748b';
-      ctx.beginPath(); q.forEach((p, k) => k ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)); ctx.closePath();
-      ctx.globalAlpha = .09; ctx.fillStyle = col; ctx.fill(); ctx.globalAlpha = .6; ctx.strokeStyle = col; ctx.lineWidth = 1.5; ctx.stroke(); ctx.globalAlpha = 1;
-      ctx.fillStyle = col; ctx.font = `600 ${Math.max(11, 15 * q[0].s)}px system-ui`; ctx.fillText(this.tags.find(g => g.id === t)?.name || 'untagged', q[3].x + 6, q[3].y - 8);
+      const focus = tag == null || tag === t, k = focus ? 1 : .35;
+      ctx.beginPath(); q.forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)); ctx.closePath();
+      ctx.globalAlpha = .09 * k; ctx.fillStyle = col; ctx.fill(); ctx.globalAlpha = (focus && tag != null ? .95 : .6) * k; ctx.strokeStyle = col; ctx.lineWidth = focus && tag != null ? 3 : 1.5; ctx.stroke(); ctx.globalAlpha = k;
+      ctx.fillStyle = col; ctx.font = `600 ${Math.max(11, 15 * q[0].s)}px system-ui`; ctx.fillText(this.tags.find(g => g.id === t)?.name || 'untagged', q[3].x + 6, q[3].y - 8); ctx.globalAlpha = 1;
     });
-
-    if (three) { // same table on several layers: join the copies
-      const by = new Map(); this.inst.forEach(i => (by.get(i.n.id) || by.set(i.n.id, []).get(i.n.id)).push(i));
-      by.forEach(a => { if (a.length > 1) { a.sort((p, q) => p.z - q.z); ctx.setLineDash([4, 5]); ctx.strokeStyle = '#94a3b8'; ctx.globalAlpha = dim(a[0].n) ? .15 : .6; ctx.lineWidth = 1;
-        ctx.beginPath(); a.forEach((i, k) => k ? ctx.lineTo(i.p.x, i.p.y) : ctx.moveTo(i.p.x, i.p.y)); ctx.stroke(); ctx.setLineDash([]); ctx.globalAlpha = 1; } });
-    }
 
     const by = new Map(); this.inst.forEach(i => (by.get(i.n.id) || by.set(i.n.id, []).get(i.n.id)).push(i));
-    this.edges.forEach(e => {
-      const A = by.get(e.a), B = by.get(e.b); if (!A || !B) return;
-      let best = [A[0], B[0]], bd = 1e9; A.forEach(a => B.forEach(b => { const d = Math.abs(a.z - b.z); if (d < bd) { bd = d; best = [a, b]; } }));
-      const [a, b] = best, on = hl && hl.has(e.a) && hl.has(e.b);
-      if (!this.visible(a) && !this.visible(b)) return;
-      ctx.globalAlpha = hl ? (on ? 1 : .12) : .75; ctx.strokeStyle = on ? '#f59e0b' : '#94a3b8'; ctx.lineWidth = on ? 3 : 1.5;
-      const pa = this.edgePt(a, b.p), pb = this.edgePt(b, a.p);
-      ctx.beginPath(); ctx.moveTo(pa.x, pa.y); ctx.lineTo(pb.x, pb.y); ctx.stroke();
-      ctx.fillStyle = ctx.strokeStyle; if (e.arrowB) this.arrow(pb, pa); if (e.arrowA) this.arrow(pa, pb); ctx.globalAlpha = 1;
+    if (three) by.forEach(a => { // same table on several layers: join the copies
+      if (a.length > 1) { a.sort((p, q) => p.z - q.z); ctx.setLineDash([4, 5]); ctx.strokeStyle = '#94a3b8'; ctx.globalAlpha = .6 * this.alpha(a[0].n, hl, rel); ctx.lineWidth = 1;
+        ctx.beginPath(); a.forEach((i, k) => k ? ctx.lineTo(i.p.x, i.p.y) : ctx.moveTo(i.p.x, i.p.y)); ctx.stroke(); ctx.setLineDash([]); ctx.globalAlpha = 1; }
     });
 
-    [...this.inst].sort((p, q) => q.p.d - p.p.d).forEach(i => { if (this.visible(i)) this.box(i, dim(i.n), hl && hl.has(i.n.id)); });
+    let labelAt = null;
+    this.edges.forEach((e, idx) => {
+      const pair = this.edgePair(e); if (!pair) return;
+      const [a, b] = pair; if (!this.visible(a) && !this.visible(b)) return;
+      const on = hl && hl.has(e.a) && hl.has(e.b), mine = this.sel != null && (e.a === this.sel || e.b === this.sel), chosen = idx === this.selEdge;
+      let alpha = hl ? (on ? 1 : .12) : .75, color = on ? '#f59e0b' : '#94a3b8', w = on ? 3 : 1.5;
+      if (!hl && this.sel != null) { if (mine) { alpha = 1; color = SEL; w = 3.2; } else alpha = .07; }
+      else if (!hl && tag != null && !this.byId.get(e.a).tags.includes(tag) && !this.byId.get(e.b).tags.includes(tag)) alpha = .08;
+      if (this.selEdge != null) { if (chosen) { alpha = 1; color = REL; w = 5.5; } else if (!mine) alpha = Math.min(alpha, .1); }
+      ctx.globalAlpha = alpha; ctx.strokeStyle = color; ctx.lineWidth = w;
+      const pa = this.edgePt(a, b.p), pb = this.edgePt(b, a.p);
+      ctx.beginPath(); ctx.moveTo(pa.x, pa.y); ctx.lineTo(pb.x, pb.y); ctx.stroke();
+      ctx.fillStyle = color; if (e.arrowB) this.arrow(pb, pa); if (e.arrowA) this.arrow(pa, pb); ctx.globalAlpha = 1;
+      if (chosen && e.text) labelAt = {x: (pa.x + pb.x) / 2, y: (pa.y + pb.y) / 2, text: e.text};
+    });
+
+    [...this.inst].sort((p, q) => q.p.d - p.p.d).forEach(i => { if (this.visible(i)) this.box(i, this.alpha(i.n, hl, rel), hl && hl.has(i.n.id), i.n.id === this.sel); });
+    if (labelAt) { // the chosen relationship, written on top of everything
+      const c = ctx; c.font = '600 13px system-ui'; const w = c.measureText(labelAt.text).width + 16;
+      c.fillStyle = '#111827'; c.strokeStyle = REL; c.lineWidth = 1.5; c.beginPath(); c.roundRect(labelAt.x - w / 2, labelAt.y - 13, w, 26, 6); c.fill(); c.stroke();
+      c.fillStyle = REL; c.textBaseline = 'middle'; c.textAlign = 'center'; c.fillText(labelAt.text, labelAt.x, labelAt.y); c.textAlign = 'left'; c.textBaseline = 'alphabetic';
+    }
   }
   visible(i) { // off screen or huge: don't draw (huge boxes are what freezes the browser)
     const r = this.rect(i);
@@ -465,11 +605,11 @@ class Graph {
     const a = Math.atan2(tip.y - from.y, tip.x - from.x), s = 9 * Math.max(.7, this.cam.zoom), c = this.ctx;
     c.beginPath(); c.moveTo(tip.x, tip.y); c.lineTo(tip.x - s * Math.cos(a - .4), tip.y - s * Math.sin(a - .4)); c.lineTo(tip.x - s * Math.cos(a + .4), tip.y - s * Math.sin(a + .4)); c.closePath(); c.fill();
   }
-  box(i, dim, lit) {
+  box(i, alpha, lit, picked) {
     const c = this.ctx, r = this.rect(i), s = i.p.s, n = i.n, col = this.color(i);
-    c.globalAlpha = dim ? .2 : 1;
-    if (lit) { c.shadowColor = '#f59e0b'; c.shadowBlur = 22; }
-    c.fillStyle = n.junction ? '#fef3c7' : '#f8fafc'; c.strokeStyle = lit ? '#f59e0b' : col; c.lineWidth = lit ? 3 : 1.5;
+    c.globalAlpha = alpha;
+    if (lit || picked) { c.shadowColor = picked ? SEL : '#f59e0b'; c.shadowBlur = 22; }
+    c.fillStyle = n.junction ? '#fef3c7' : '#f8fafc'; c.strokeStyle = picked ? SEL : lit ? '#f59e0b' : col; c.lineWidth = picked ? 4 : lit ? 3 : 1.5;
     c.beginPath(); c.roundRect(r.x, r.y, r.w, r.h, 6 * s); c.fill(); c.stroke(); c.shadowBlur = 0;
     c.fillStyle = col; c.beginPath(); c.roundRect(r.x, r.y, r.w, 24 * s, [6 * s, 6 * s, 0, 0]); c.fill();
     c.fillStyle = '#fff'; c.font = `600 ${13 * s}px system-ui`; c.textBaseline = 'middle'; c.fillText(n.name, r.x + 9 * s, r.y + 12 * s);
@@ -479,7 +619,7 @@ class Graph {
     c.textBaseline = 'alphabetic'; c.globalAlpha = 1;
   }
   hit(x, y) {
-    return [...this.inst].sort((p, q) => p.p.d - q.p.d).find(i => { const r = this.rect(i); return x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h; })?.n || null;
+    return [...this.inst].sort((p, q) => p.p.d - q.p.d).find(i => { const r = this.rect(i); return this.visible(i) && x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h; })?.n || null;
   }
   bind() {
     const cv = this.cv; let st = null;
@@ -488,16 +628,16 @@ class Graph {
     cv.addEventListener('mousedown', e => { const [x, y] = pos(e); st = {x, y, node: this.hit(x, y), pan: e.button === 2 || e.shiftKey, moved: false}; cv.style.cursor = 'grabbing'; });
     window.addEventListener('mousemove', e => {
       if (!st) return; const [x, y] = pos(e), dx = x - st.x, dy = y - st.y; st.x = x; st.y = y; if (Math.abs(dx) + Math.abs(dy) > 0) st.moved = true;
-      const c = this.cam;
+      const c = this.cam; this.stopGlide();
       if (st.node && this.mode === '2d' && !st.pan) { st.node.x += dx / c.zoom; st.node.y += dy / c.zoom; st.node.drag = true; }
       else if (!this.mouseCam) { /* camera is driven by the chosen control scheme */ }
-      else if (this.mode === '3d' && !st.pan) { c.yaw += dx * .008; c.pitch = Math.max(PITCH_MIN, Math.min(PITCH_MAX, c.pitch + dy * .006)); }
+      else if (this.mode === '3d' && !st.pan) c.yaw += dx * .008; // left / right rotates the whole structure
       else { c.px += dx; c.py += dy; }
       this.draw();
     });
     window.addEventListener('mouseup', () => {
       if (!st) return; cv.style.cursor = 'grab';
-      if (st.node?.drag) { st.node.drag = false; this.cb.moved(st.node); } else if (!st.moved) this.cb.pick(st.node);
+      if (st.node?.drag) { st.node.drag = false; this.cb.moved(st.node); } else if (!st.moved) this.selectNode(st.node?.id ?? null, false);
       st = null;
     });
     cv.addEventListener('wheel', e => { e.preventDefault(); if (!this.mouseCam) return; const c = this.cam; c.zoom = Math.max(.15, Math.min(4, c.zoom * Math.exp(-e.deltaY * .001))); this.draw(); }, {passive: false});
