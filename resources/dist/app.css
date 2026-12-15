@@ -80,3 +80,4 @@ textarea.md{height:62vh;font-family:ui-monospace,monospace;font-size:12.5px;marg
 .fl{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}.fl b{color:#e5e7eb}.fl small{color:#94a3b8}.fl span{color:#60a5fa;font-size:10px;margin-left:auto}
 button.link{display:block;width:100%;text-align:left;margin:0 0 6px;padding:7px 10px;border:1px solid #1e293b;border-radius:8px;background:#111827;color:#e5e7eb}
 button.link:hover{border-color:#22d3ee}.link .lname{display:flex;gap:8px;align-items:center;color:#22d3ee}.link small{display:block;margin-top:2px;color:#94a3b8}.link em{font-size:11px;color:#fbbf24;font-style:normal}
+.padinfo{margin:8px 0;padding:6px 10px;border-radius:6px;background:#111827;border:1px dashed #374151;color:#fbbf24;font-size:12px}

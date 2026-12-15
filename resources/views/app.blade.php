@@ -295,7 +295,7 @@
       </span>
     </div>
     <div class="gstage" x-ref="stage">
-    <div class="kmap" x-show="kmOpen" x-cloak>
+    <div class="kmap" x-show="kmOpen" x-cloak x-effect="if (kmOpen && kmTab==='gamepad') watchPads()">
       <div class="kmhead"><b>Key map</b><span class="grow"></span>
         <div class="seg"><button :class="{on:kmTab==='keyboard'}" @click="stopCapture(); kmTab='keyboard'">Keyboard</button><button :class="{on:kmTab==='gamepad'}" @click="stopCapture(); kmTab='gamepad'">Controller</button></div>
         <button @click="kmOpen=false; stopCapture()">✕</button></div>
@@ -314,6 +314,7 @@
             </div>
           </template></div>
       </template>
+      <p class="padinfo" x-show="kmTab==='gamepad'" x-text="padInfo"></p>
       <div class="row" x-show="kmTab==='gamepad'"><label class="chk">Stick dead zone <input type="range" min="0" max="0.6" step="0.01" x-model.number="km.settings.deadzone" @input="kmDirty=true; applyKm()"> <span x-text="Math.round(km.settings.deadzone*100)+'%'"></span></label></div>
       <div class="row kmfoot">
         <button class="primary" :disabled="!kmDirty" @click="saveKm()">Save to my profile</button>

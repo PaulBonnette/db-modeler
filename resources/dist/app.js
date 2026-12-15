@@ -65,6 +65,16 @@ function mergeKeymap(saved) {
 const PAD_NAMES = {b0: 'A', b1: 'B', b2: 'X', b3: 'Y', b4: 'LB', b5: 'RB', b6: 'LT', b7: 'RT', b8: 'Back', b9: 'Start', b10: 'Left stick click', b11: 'Right stick click', b12: 'D-pad ↑', b13: 'D-pad ↓', b14: 'D-pad ←', b15: 'D-pad →', b16: 'Guide',
   'a0-': 'Left stick ←', 'a0+': 'Left stick →', 'a1-': 'Left stick ↑', 'a1+': 'Left stick ↓', 'a2-': 'Right stick ←', 'a2+': 'Right stick →', 'a3-': 'Right stick ↑', 'a3+': 'Right stick ↓'};
 const KEY_NAMES = {ArrowLeft: '←', ArrowRight: '→', ArrowUp: '↑', ArrowDown: '↓', ' ': 'Space', Escape: 'Esc', Enter: 'Enter', Tab: 'Tab', Backspace: 'Backspace'};
+/* ---- controllers: used by both the live controls and the Key map "press a button" capture ---- */
+const connectedPads = () => [...(navigator.getGamepads?.() || [])].filter(p => p && p.connected);
+/** Inputs a pad is holding right now, as "b0" (button) / "a0-" "a0+" (stick direction). */
+const padSpecs = p => {
+  const s = new Set();
+  p.buttons.forEach((b, i) => { if ((b.value ?? (b.pressed ? 1 : 0)) > .5) s.add('b' + i); });
+  p.axes.forEach((v, i) => { if (v > .6) s.add(`a${i}+`); if (v < -.6) s.add(`a${i}-`); });
+  return s;
+};
+const padBusy = p => p.buttons.some(b => (b.value ?? (b.pressed ? 1 : 0)) > .3) || p.axes.some(v => Math.abs(v) > .3 && Math.abs(v) <= 1.01);
 const inputLabel = (scheme, spec) => scheme === 'keyboard' ? (KEY_NAMES[spec] || (spec.length === 1 ? spec.toUpperCase() : spec)) : (PAD_NAMES[spec] || spec);
 
 const CONTROL_SCHEMES = {
@@ -101,7 +111,11 @@ const CONTROL_SCHEMES = {
     start(g) {
       const held = {}; let label = null;
       const dz = v => { const D = g.keymap.settings.deadzone ?? .15; return Math.abs(v) < D ? 0 : Math.sign(v) * (Math.abs(v) - D) / (1 - D); };
-      const pad = () => { const l = [...(navigator.getGamepads?.() || [])].filter(p => p && p.connected); return l.find(p => p.mapping === 'standard') || l[0] || null; };
+      let lastIdx = null;
+      const pad = () => { // the pad being touched wins; otherwise the last one used; otherwise a standard-mapped one
+        const l = connectedPads(), busy = l.find(padBusy); if (busy) lastIdx = busy.index;
+        return busy || l.find(p => p.index === lastIdx) || l.find(p => p.mapping === 'standard') || l[0] || null;
+      };
       const status = () => g.cb.status(label ? `Controller connected: ${label}` : 'No controller found. Plug it in (EasySMX: X-input mode) and press any button on it.');
       const onConn = () => { label = null; status(); };
       addEventListener('gamepadconnected', onConn); addEventListener('gamepaddisconnected', onConn);
@@ -152,7 +166,7 @@ function modeler() { return {
   norm: {tables:[], edges:[]}, normAll: false, normTags: [],
   ai: '', aiSchema: true, aiTests: true, aiTags: [],
   graphOpen: false, gstatus: '', gtagName: '', psel: null, ptab: 'info', ptable: null, pparents: [], pchildren: [], sedge: '', gcontrol: localStorage.getItem('adm.control') || 'mouse', gsens: +(localStorage.getItem('adm.sens') || 1), ginvert: localStorage.getItem('adm.invert') === '1',
-  km: mergeKeymap(null), kmOpen: false, kmTab: 'keyboard', kmDirty: false, kmLoaded: false, capture: null, // key map
+  km: mergeKeymap(null), kmOpen: false, kmTab: 'keyboard', padInfo: '', kmDirty: false, kmLoaded: false, capture: null, // key map
   schemes: Object.entries(CONTROL_SCHEMES).map(([id, c]) => ({id, label: c.label})), gmode: '2d', gnorm: false, gcols: true, gtags: [], gscen: 0, gstep: -1, ginfo: '',
 
   /* ---------- plumbing ---------- */
@@ -376,12 +390,7 @@ function modeler() { return {
     };
     addEventListener('keydown', this._kd, true);
     if (scheme === 'gamepad') {
-      const active = () => {
-        const p = [...(navigator.getGamepads?.() || [])].find(x => x && x.connected), s = new Set();
-        p?.buttons.forEach((b, i) => { if (b.value > .5) s.add('b' + i); });
-        p?.axes.forEach((v, i) => { if (v > .6) s.add(`a${i}+`); if (v < -.6) s.add(`a${i}-`); });
-        return s;
-      };
+      const active = () => { const all = new Set(); connectedPads().forEach(p => padSpecs(p).forEach(x => all.add(x))); return all; }; // any connected controller
       let held = active();
       const loop = () => {
         if (!this.capture) return;
@@ -392,6 +401,24 @@ function modeler() { return {
       };
       this._cap = requestAnimationFrame(loop);
     }
+  },
+  /** Shows what the browser sees (controllers, buttons held) while the Key map's Controller tab is open. */
+  watchPads() {
+    cancelAnimationFrame(this._watch);
+    const f = () => {
+      if (!(this.graphOpen && this.kmOpen && this.kmTab === 'gamepad')) { this._watch = 0; return; }
+      let t;
+      if (!navigator.getGamepads) t = 'This page cannot use controllers: the browser only allows it on https:// or localhost.';
+      else {
+        const ps = connectedPads();
+        t = ps.length
+          ? ps.map(p => `${p.id.slice(0, 60)} (${p.mapping === 'standard' ? 'standard layout' : 'non-standard layout'})`).join('  |  ') + (ps.some(padBusy) ? '  ·  pressing: ' + [...new Set(ps.flatMap(p => [...padSpecs(p)]))].map(x => inputLabel('gamepad', x)).join(', ') : '  ·  press a button to test')
+          : 'No controller detected yet. Press any button on it while this page is in front (browsers hide a controller until then). EasySMX: set it to X-input mode.';
+      }
+      if (t !== this.padInfo) this.padInfo = t;
+      this._watch = requestAnimationFrame(f);
+    };
+    f();
   },
   stopCapture() {
     if (this._kd) { removeEventListener('keydown', this._kd, true); this._kd = null; }
