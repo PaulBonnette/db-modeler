@@ -690,6 +690,15 @@ class Graph {
     const R = Math.max(220, N.length * 45);
     N.forEach((n, i) => { if (all || n.x == null) { const a = i / N.length * 6.2832; n.x = Math.cos(a) * R * (.5 + Math.random() * .5); n.y = Math.sin(a) * R * (.5 + Math.random() * .5); n.free = true; } else n.free = false; n.vx = n.vy = 0; });
     const byId = new Map(N.map(n => [n.id, n]));
+    // rows: a table sits below all of its parents, so tables with no parents are at the top (longest path from a root; loops are cut after N passes)
+    const kids = new Map(N.map(n => [n.id, []]));
+    this.edges.forEach(e => { if (!e.m2m && e.parent !== e.child && byId.has(e.parent) && byId.has(e.child)) kids.get(e.parent).push(e.child); });
+    const depth = new Map(N.map(n => [n.id, 0])), state = new Map(); // state: 1 on the current path, 2 finished
+    const pe = []; const walk = id => { state.set(id, 1); kids.get(id).forEach(c => { if (state.get(c) === 1) return; /* an edge that closes a loop is ignored */ pe.push({parent: id, child: c}); if (!state.has(c)) walk(c); }); state.set(id, 2); };
+    const hasParent = new Set([...kids.values()].flat()); N.filter(n => !hasParent.has(n.id)).forEach(n => !state.has(n.id) && walk(n.id)); N.forEach(n => !state.has(n.id) && walk(n.id));
+    for (let pass = 0; pass < N.length; pass++) { let moved = false; pe.forEach(e => { if (depth.get(e.child) < depth.get(e.parent) + 1) { depth.set(e.child, depth.get(e.parent) + 1); moved = true; } }); if (!moved) break; }
+    const rows = Math.max(0, ...depth.values()), ROW = 260, rowY = n => (depth.get(n.id) - rows / 2) * ROW;
+    N.forEach(n => { if (all || n.x == null) n.y = rowY(n) + (Math.random() - .5) * 40; });
     const E = this.edges.map(e => [byId.get(e.a), byId.get(e.b)]).filter(([a, b]) => a && b && a !== b);
     for (let it = 0; it < 450; it++) {
       for (let i = 0; i < N.length; i++) for (let j = i + 1; j < N.length; j++) {
@@ -701,7 +710,7 @@ class Graph {
       E.forEach(([a, b]) => { const dx = b.x - a.x, dy = b.y - a.y, d = Math.sqrt(dx * dx + dy * dy) + .01, f = (d - 260) * .02;
         if (a.free) { a.vx += dx / d * f; a.vy += dy / d * f; } if (b.free) { b.vx -= dx / d * f; b.vy -= dy / d * f; } });
       const cool = 1 - it / 450;
-      N.forEach(n => { if (!n.free) return; n.vx -= n.x * .004; n.vy -= n.y * .004; n.vx *= .82; n.vy *= .82;
+      N.forEach(n => { if (!n.free) return; n.vy += (rowY(n) - n.y) * .12; n.vx -= n.x * .004; n.vy -= n.y * .004; n.vx *= .82; n.vy *= .82;
         n.x += Math.max(-30, Math.min(30, n.vx)) * cool; n.y += Math.max(-30, Math.min(30, n.vy)) * cool; });
     }
     this.dirty = true; return free;
