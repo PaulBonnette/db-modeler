@@ -55,8 +55,8 @@ class InstructionGenerator
         }
         if ($order['cycle']) {
             $o[] = '';
-            $o[] = '> Circular foreign keys between: '.collect($order['cycle'])->map(fn ($n) => "`$n`")->implode(', ')
-                .'. Create these tables first without the foreign keys, then add the keys in a later migration.';
+            $o[] = '> Foreign keys form a loop. Create '.collect($order['cycle'])->map(fn ($n) => "`$n`")->implode(', ')
+                .' without the foreign keys that point to tables listed after them, then add those keys in a later migration.';
         }
         $o[] = '';
         $o[] = '## Tables';

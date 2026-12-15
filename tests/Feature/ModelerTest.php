@@ -130,4 +130,17 @@ class ModelerTest extends TestCase
         $this->api('DELETE', "projects/{$this->p}/tables/$a")->assertNoContent();
         $this->assertSame([], $this->state()['relationships']);
     }
+
+    public function test_a_real_fk_loop_only_flags_the_tables_that_break_it(): void
+    {
+        $dep = $this->make('tables', ['name' => 'departments']);
+        $emp = $this->make('tables', ['name' => 'employees']);
+        $leave = $this->make('tables', ['name' => 'leaves']);
+        foreach ([[$dep, $emp, null], [$emp, $dep, 'manager_id'], [$emp, $leave, null]] as [$f, $t, $fk]) {
+            $this->make('relationships', ['from_table_id' => $f, 'to_table_id' => $t, 'type' => 'one_to_many', 'fk_name' => $fk, 'on_delete' => 'restrict', 'on_update' => 'cascade']);
+        }
+        $order = Normalizer::migrationOrder($this->api('GET', "projects/{$this->p}/normalized")->json());
+        $this->assertCount(1, $order['cycle'], 'leaves only depends on the loop, it is not part of it');
+        $this->assertSame(['departments', 'employees', 'leaves'], $order['order']);
+    }
 }

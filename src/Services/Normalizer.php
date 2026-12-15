@@ -91,7 +91,10 @@ class Normalizer
         return ['tables' => array_values($nodes), 'edges' => $edges];
     }
 
-    /** Parent tables first (what a migration order needs). Cycles are appended last. */
+    /**
+     * Parent tables first (what a migration order needs). When foreign keys form a real loop, the table with the
+     * fewest unmet parents is created next and listed in `deferred`: its keys to not-yet-created tables are added later.
+     */
     public static function migrationOrder(array $normalized): array
     {
         $names = collect($normalized['tables'])->pluck('name', 'id');
@@ -105,21 +108,27 @@ class Normalizer
             }
         }
         $order = [];
+        $deferred = [];
+        $done = [];
         while ($deps) {
-            $ready = collect(array_keys($deps))
-                ->filter(fn ($id) => ! array_diff_key($deps[$id], array_flip($order)))
-                ->sortBy(fn ($id) => $names[$id])->values();
+            $unmet = fn ($id) => count(array_diff_key($deps[$id], $done));
+            $ready = collect(array_keys($deps))->filter(fn ($id) => $unmet($id) === 0)->sortBy(fn ($id) => $names[$id])->values();
             if ($ready->isEmpty()) {
-                break;
+                $pick = collect(array_keys($deps))->sortBy([fn ($a, $b) => $unmet($a) <=> $unmet($b), fn ($a, $b) => $names[$a] <=> $names[$b]])->first();
+                $deferred[] = $pick;
+                $ready = collect([$pick]);
             }
             foreach ($ready as $id) {
                 $order[] = $id;
+                $done[$id] = true;
                 unset($deps[$id]);
             }
         }
-        $cycle = array_keys($deps);
 
-        return ['order' => array_map(fn ($id) => $names[$id], $order), 'cycle' => array_map(fn ($id) => $names[$id], $cycle)];
+        return [
+            'order' => array_map(fn ($id) => $names[$id], $order),
+            'cycle' => array_map(fn ($id) => $names[$id], $deferred),
+        ];
     }
 
     private static function col(string $name, string $type, string $key = '', bool $nullable = false, bool $unique = false, ?string $references = null, bool $virtual = false): array
