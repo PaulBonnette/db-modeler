@@ -100,3 +100,8 @@ table.idx td{vertical-align:middle}.idx tr.derived td{color:var(--mute);backgrou
 /* graph panel: AI icon */
 .tpanel .aiicon{background:#111827;border-color:#374151;color:#4b5563;width:22px;height:22px;font-size:12px;margin-left:6px}.tpanel .aiicon.full{background:#7c3aed;border-color:#7c3aed;color:#fff}
 .fl em.req{font-style:normal;font-size:10px;color:#64748b}
+/* read-only profile: the design can be read and navigated, not changed */
+.badge-ro{background:#fef3c7;color:#92400e;border:1px solid #fcd34d;border-radius:12px;padding:3px 10px;font-size:12px}
+.app.ro main :is(input,select,textarea):not(.keep){pointer-events:none;background:#f6f7f9;color:#374151}
+.app.ro main :is(.primary,.danger):not(.keep),.app.ro main .row.add,.app.ro main .mini.danger{display:none}
+textarea.notes{width:100%;box-sizing:border-box;font-family:inherit}

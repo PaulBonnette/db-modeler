@@ -80,6 +80,16 @@ class ResourceController extends Controller
         return response()->noContent();
     }
 
+    /** Table notes: the only thing a notes_only user may change. Human notes, never sent to the AI. */
+    public function notes(Request $request, Project $project, int $table)
+    {
+        $table = DesignTable::inProject($project->id)->findOrFail($table);
+        $data = $request->validate(['notes' => ['nullable', 'string', 'max:20000']]);
+        $table->update(['notes' => $data['notes'] ?? null]);
+
+        return response()->json(['notes' => $table->notes]);
+    }
+
     /** Add many default records at once (pasted from a spreadsheet). */
     public function importRecords(Request $request, Project $project, int $table)
     {

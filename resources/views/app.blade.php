@@ -12,16 +12,17 @@
 </head>
 <body>
 @verbatim
-<div x-data="modeler()" x-init="init()" x-cloak class="app">
+<div x-data="modeler()" x-init="init()" x-cloak class="app" :class="{ro: !canEdit}">
   <header class="top">
     <strong class="brand">AI DB Modeler</strong>
     <select x-model.number="pid" @change="loadProject()">
       <option value="">— choose a database —</option>
       <template x-for="p in projects" :key="p.id"><option :value="p.id" x-text="p.name"></option></template>
     </select>
-    <button @click="newProject()">+ New database</button>
+    <button @click="newProject()" x-show="canEdit">+ New database</button>
     <button @click="renameProject()" x-show="s">Rename</button>
-    <button class="danger" @click="deleteProject()" x-show="s">Delete</button>
+    <button class="danger" @click="deleteProject()" x-show="s && canEdit">Delete</button>
+    <span class="badge-ro" x-show="s && !canEdit" x-text="canNotes ? 'Read-only · you can edit notes' : 'Read-only'"></span>
     <span class="grow"></span>
     <span class="toast" x-show="msg" x-text="msg" :class="{err: msgErr}"></span>
     <button class="primary" x-show="s" @click="openGraph()">⛶ Graph (full screen)</button>
@@ -99,6 +100,7 @@
             <button :class="{on: ttab==='indexes'}" @click="ttab='indexes'">Indexes &amp; constraints <i x-text="table.constraints.length"></i></button>
             <button :class="{on: ttab==='records'}" @click="ttab='records'">Default records <i x-text="table.records.length"></i></button>
             <button :class="{on: ttab==='relations'}" @click="ttab='relations'">Parents &amp; children <i x-text="relsOf(table.id).length"></i></button>
+            <button :class="{on: ttab==='notes'}" @click="ttab='notes'">Notes <i x-show="table.notes" x-text="'●'"></i></button>
             <button :class="{on: ttab==='ai'}" @click="ttab='ai'">AI preview</button>
           </nav>
 
@@ -227,9 +229,15 @@
             </template>
           </div>
 
+          <!-- NOTES -->
+          <div x-show="ttab==='notes'">
+            <p class="hint">Notes for people working on this design: decisions, open questions, reminders. They are <b>not</b> sent to the AI. <span x-show="!canNotes"><b>Your profile is read-only.</b></span></p>
+            <textarea class="keep notes" rows="14" x-model="table.notes" :readonly="!canNotes" @change="saveNotes(table)" placeholder="Write notes about this table…"></textarea>
+          </div>
+
           <!-- AI PREVIEW -->
           <div x-show="ttab==='ai'">
-            <div class="row"><button @click="loadTableAi(table.id)">Refresh</button><button class="primary" @click="copyTableAi()">Copy</button>
+            <div class="row"><button @click="loadTableAi(table.id)">Refresh</button><button class="primary keep" @click="copyTableAi()">Copy</button>
               <span class="hint">Everything the AI will be told about this table: project notes, columns, field instructions, indexes, relationships, default records and the scenarios that use it.</span></div>
             <textarea class="md" readonly x-model="tableAi"></textarea>
           </div>
@@ -359,8 +367,8 @@
   <!-- AI instructions editor: opened by the ✦ icons -->
   <template x-if="aiEdit"><div class="modalback" @click.self="closeAi()" @keydown.escape.window="closeAi()">
     <div class="modal"><h3>AI instructions <small x-text="aiEdit.title"></small></h3>
-      <textarea rows="10" x-model="aiEdit.obj.ai_instructions" x-init="$nextTick(() => $el.focus())" placeholder="Tell the AI anything it needs to build this correctly: format, generation rules, business meaning, edge cases…"></textarea>
-      <div class="row"><button class="primary" @click="closeAi()">Done</button><button @click="aiEdit.obj.ai_instructions = ''">Clear</button><span class="hint">Saved when you press Done or click outside.</span></div></div>
+      <textarea rows="10" :readonly="!canEdit" x-model="aiEdit.obj.ai_instructions" x-init="$nextTick(() => $el.focus())" placeholder="Tell the AI anything it needs to build this correctly: format, generation rules, business meaning, edge cases…"></textarea>
+      <div class="row"><button class="primary" @click="closeAi()" x-text="canEdit ? 'Done' : 'Close'"></button><button @click="aiEdit.obj.ai_instructions = ''" x-show="canEdit">Clear</button><span class="hint">Saved when you press Done or click outside.</span></div></div>
   </div></template>
 
   <!-- GRAPH -->

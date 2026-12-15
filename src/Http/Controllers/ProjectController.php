@@ -2,6 +2,7 @@
 
 namespace AiDbModeler\Http\Controllers;
 
+use AiDbModeler\Access;
 use AiDbModeler\Models\Project;
 use AiDbModeler\Services\InstructionGenerator;
 use AiDbModeler\Services\Normalizer;
@@ -37,9 +38,9 @@ class ProjectController extends Controller
         return response()->noContent();
     }
 
-    public function state(Project $project)
+    public function state(Request $request, Project $project)
     {
-        return StateBuilder::build($project);
+        return StateBuilder::build($project) + ['access' => Access::of($request->user())];
     }
 
     public function normalized(Request $request, Project $project)

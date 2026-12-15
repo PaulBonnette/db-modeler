@@ -14,7 +14,7 @@ Route::prefix(config('ai-db-modeler.prefix'))
         Route::get('assets/{file}', [PageController::class, 'asset'])
             ->where('file', 'alpine\.min\.js|app\.js|app\.css')->name('asset');
 
-        Route::prefix('api')->group(function () {
+        Route::prefix('api')->middleware(\AiDbModeler\Http\Middleware\CheckAccess::class)->group(function () {
             Route::get('keymap', [KeymapController::class, 'show']);
             Route::put('keymap', [KeymapController::class, 'update']);
             Route::delete('keymap', [KeymapController::class, 'destroy']);
@@ -28,6 +28,7 @@ Route::prefix(config('ai-db-modeler.prefix'))
             Route::get('projects/{project}/instructions', [ProjectController::class, 'instructions']);
 
             Route::post('projects/{project}/positions', [ResourceController::class, 'positions']);
+            Route::put('projects/{project}/tables/{table}/notes', [ResourceController::class, 'notes']);
             Route::post('projects/{project}/tables/{table}/records/import', [ResourceController::class, 'importRecords']);
             Route::get('projects/{project}/tables/{table}/instructions', [ProjectController::class, 'tableInstructions']);
             $res = 'tags|tables|fields|constraints|relationships|scenarios|steps|records';

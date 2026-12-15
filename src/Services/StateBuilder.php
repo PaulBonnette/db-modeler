@@ -16,7 +16,7 @@ class StateBuilder
             'project' => $project->only(['id', 'name', 'description', 'ai_instructions']),
             'tags' => $project->tags->map->only(['id', 'name', 'color', 'description', 'sort'])->values()->all(),
             'tables' => $project->tables->map(fn ($t) => array_merge($t->only([
-                'id', 'name', 'description', 'ai_instructions', 'auto_id', 'has_timestamps', 'soft_deletes', 'pos_x', 'pos_y',
+                'id', 'name', 'description', 'notes', 'ai_instructions', 'auto_id', 'has_timestamps', 'soft_deletes', 'pos_x', 'pos_y',
             ]), [
                 'tag_ids' => $t->tags->pluck('id')->values()->all(),
                 'fields' => $t->fields->map->toArray()->values()->all(),

@@ -172,6 +172,9 @@ function modeler() { return {
   schemes: Object.entries(CONTROL_SCHEMES).map(([id, c]) => ({id, label: c.label})), gmode: '2d', gnorm: false, gcols: true, gtags: [], gscen: 0, gstep: -1, ginfo: '',
 
   /* ---------- plumbing ---------- */
+  get canEdit() { return (this.s?.access ?? 'edit') === 'edit'; },
+  get canNotes() { return (this.s?.access ?? 'edit') !== 'read_only'; },
+  async saveNotes(t) { try { await this.call('PUT', this.p(`/tables/${t.id}/notes`), {notes: t.notes}); this.flash('Notes saved'); } catch (e) { this.flash(e.message, true); await this.reload(); } },
   async call(method, path, body) {
     const r = await fetch(ADM.base + path, { method, credentials: 'same-origin',
       headers: {'Accept':'application/json','Content-Type':'application/json','X-CSRF-TOKEN': document.querySelector('meta[name=csrf-token]').content},
@@ -264,7 +267,7 @@ function modeler() { return {
   async addField() { const n = this.table.fields.length + 1; await this.create('fields', {table_id: this.table.id, name: 'field_' + n, type: 'string'}); },
   /* ---------- table editor: AI icon editor, indexes, default records, parents & children ---------- */
   openAi(kind, obj, title) { this.aiEdit = {kind, obj, title}; },
-  async closeAi() { const e = this.aiEdit; if (!e) return; this.aiEdit = null; await this.save(e.kind, e.obj); },
+  async closeAi() { const e = this.aiEdit; if (!e) return; this.aiEdit = null; if (this.canEdit) await this.save(e.kind, e.obj); },
   fieldsOf(id) { return this.s.tables.find(t => t.id === id)?.fields ?? []; },
   /** Every column the table has or will get: the id, its fields, foreign keys from its parents, timestamps. */
   tcols() {
@@ -408,6 +411,7 @@ function modeler() { return {
   },
   fieldCols(t) { const c = t.auto_id && !t.fields.some(f => f.is_primary) ? [{name: 'id', key: 'PK'}] : []; return c.concat(t.fields.map(f => ({name: f.name, key: f.is_primary ? 'PK' : ''}))); },
   persistPos(nodes) {
+    if (!this.canEdit) return; // read-only profiles look at the layout but do not save it
     const rows = nodes.filter(n => typeof n.id === 'number').map(n => {
       const t = this.s.tables.find(t => t.id === n.id); if (!t) return null;
       t.pos_x = Math.round(n.x); t.pos_y = Math.round(n.y); return {id: t.id, x: t.pos_x, y: t.pos_y};
