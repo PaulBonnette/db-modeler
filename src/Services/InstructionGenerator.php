@@ -1,6 +1,6 @@
 <?php
 
-namespace AiDbModeler\Services;
+namespace DbModeler\Services;
 
 use Illuminate\Support\Str;
 
@@ -42,7 +42,7 @@ class InstructionGenerator
     private static function schema(array $state, array $norm, $tagNames): array
     {
         $o = ['## Deliverables', ''];
-        foreach (config('ai-db-modeler.deliverables', []) as $d) {
+        foreach (config('db-modeler.deliverables', []) as $d) {
             $o[] = '- '.$d;
         }
         $o[] = '';

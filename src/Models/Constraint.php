@@ -1,6 +1,6 @@
 <?php
 
-namespace AiDbModeler\Models;
+namespace DbModeler\Models;
 
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -8,7 +8,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class Constraint extends Model
 {
-    protected $table = 'adm_constraints';
+    protected $table = 'dbm_constraints';
     protected $guarded = ['id'];
     protected $casts = ['columns' => 'array'];
 

@@ -1,16 +1,16 @@
 <?php
 
-namespace AiDbModeler\Http\Controllers;
+namespace DbModeler\Http\Controllers;
 
-use AiDbModeler\Models\Constraint;
-use AiDbModeler\Models\DefaultRecord;
-use AiDbModeler\Models\DesignTable;
-use AiDbModeler\Models\Field;
-use AiDbModeler\Models\Project;
-use AiDbModeler\Models\Relationship;
-use AiDbModeler\Models\Scenario;
-use AiDbModeler\Models\ScenarioStep;
-use AiDbModeler\Models\Tag;
+use DbModeler\Models\Constraint;
+use DbModeler\Models\DefaultRecord;
+use DbModeler\Models\DesignTable;
+use DbModeler\Models\Field;
+use DbModeler\Models\Project;
+use DbModeler\Models\Relationship;
+use DbModeler\Models\Scenario;
+use DbModeler\Models\ScenarioStep;
+use DbModeler\Models\Tag;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
@@ -175,8 +175,8 @@ class ResourceController extends Controller
     private function rules(string $resource, Project $project, Request $request, ?Model $m = null): array
     {
         $pid = $project->id;
-        $tableExists = Rule::exists('adm_tables', 'id')->where('project_id', $pid);
-        $tagExists = Rule::exists('adm_tags', 'id')->where('project_id', $pid);
+        $tableExists = Rule::exists('dbm_tables', 'id')->where('project_id', $pid);
+        $tagExists = Rule::exists('dbm_tags', 'id')->where('project_id', $pid);
         $text = ['nullable', 'string', 'max:20000'];
         $ident = ['required', 'string', 'max:64', 'regex:/^[A-Za-z][A-Za-z0-9_]*$/'];
         $identOpt = ['nullable', 'string', 'max:64', 'regex:/^[A-Za-z][A-Za-z0-9_]*$/'];
@@ -185,13 +185,13 @@ class ResourceController extends Controller
 
         return match ($resource) {
             'tags' => [
-                'name' => ['required', 'string', 'max:80', Rule::unique('adm_tags', 'name')->where('project_id', $pid)->ignore($m?->id)],
+                'name' => ['required', 'string', 'max:80', Rule::unique('dbm_tags', 'name')->where('project_id', $pid)->ignore($m?->id)],
                 'color' => ['nullable', 'regex:/^#[0-9a-fA-F]{6}$/'],
                 'description' => $text,
                 'sort' => ['nullable', 'integer', 'min:0'],
             ],
             'tables' => [
-                'name' => [...$ident, Rule::unique('adm_tables', 'name')->where('project_id', $pid)->ignore($m?->id)],
+                'name' => [...$ident, Rule::unique('dbm_tables', 'name')->where('project_id', $pid)->ignore($m?->id)],
                 'description' => $text, 'ai_instructions' => $text,
                 'auto_id' => $bool, 'has_timestamps' => $bool, 'soft_deletes' => $bool,
                 'pos_x' => ['nullable', 'numeric'], 'pos_y' => ['nullable', 'numeric'],
@@ -199,8 +199,8 @@ class ResourceController extends Controller
             ],
             'fields' => [
                 'table_id' => ['required', $tableExists],
-                'name' => [...$ident, Rule::unique('adm_fields', 'name')->where('table_id', $m?->table_id ?? $request->input('table_id'))->ignore($m?->id)],
-                'type' => ['required', Rule::in(config('ai-db-modeler.types'))],
+                'name' => [...$ident, Rule::unique('dbm_fields', 'name')->where('table_id', $m?->table_id ?? $request->input('table_id'))->ignore($m?->id)],
+                'type' => ['required', Rule::in(config('db-modeler.types'))],
                 'length' => ['nullable', 'string', 'max:20'], 'options' => ['nullable', 'string', 'max:500'],
                 'nullable' => $bool, 'is_unsigned' => $bool, 'is_primary' => $bool, 'is_unique' => $bool, 'is_indexed' => $bool,
                 'auto_increment' => $bool, 'is_hidden' => $bool, 'is_fillable' => $bool, 'is_searchable' => $bool, 'is_title' => $bool,
@@ -235,7 +235,7 @@ class ResourceController extends Controller
                 'values' => ['required', 'array', 'max:100', $this->scalars()],
             ],
             'steps' => [
-                'scenario_id' => ['required', Rule::exists('adm_scenarios', 'id')->where('project_id', $pid)],
+                'scenario_id' => ['required', Rule::exists('dbm_scenarios', 'id')->where('project_id', $pid)],
                 'title' => ['required', 'string', 'max:200'], 'description' => $text,
                 'tables' => ['nullable', 'array'],
                 'tables.*.id' => ['required', $tableExists],

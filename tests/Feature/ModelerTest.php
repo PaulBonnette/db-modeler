@@ -1,10 +1,10 @@
 <?php
 
-namespace AiDbModeler\Tests\Feature;
+namespace DbModeler\Tests\Feature;
 
-use AiDbModeler\Services\InstructionGenerator;
-use AiDbModeler\Services\Normalizer;
-use AiDbModeler\Tests\TestCase;
+use DbModeler\Services\InstructionGenerator;
+use DbModeler\Services\Normalizer;
+use DbModeler\Tests\TestCase;
 
 class ModelerTest extends TestCase
 {

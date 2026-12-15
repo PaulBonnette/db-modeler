@@ -1,8 +1,8 @@
 <?php
 
-namespace AiDbModeler\Services;
+namespace DbModeler\Services;
 
-use AiDbModeler\Models\Project;
+use DbModeler\Models\Project;
 
 /** Flattens a project into one plain array: what the UI, the normalizer and the generator all read. */
 class StateBuilder
@@ -37,7 +37,7 @@ class StateBuilder
                     'tables' => $st->tables->map(fn ($t) => ['id' => $t->id, 'effect' => $t->pivot->effect])->values()->all(),
                 ])->values()->all(),
             ]))->values()->all(),
-            'types' => config('ai-db-modeler.types'),
+            'types' => config('db-modeler.types'),
         ];
     }
 }

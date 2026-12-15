@@ -1,4 +1,4 @@
-/* AI DB Modeler front end. Alpine app + a small canvas graph (2D, and 3D with tags as layers). No build step. */
+/* DB Modeler front end. Alpine app + a small canvas graph (2D, and 3D with tags as layers). No build step. */
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
 /* ---------- control bindings and schemes ----------
@@ -167,7 +167,7 @@ function modeler() { return {
   nt: {name:'', color:'#3b82f6', description:''}, ntable: '', tfind: '', gfind: '', gfi: -1, nscen: '', tid: null, sid: null,
   norm: {tables:[], edges:[]}, normAll: false, normTags: [],
   ai: '', aiSchema: true, aiTests: true, aiTags: [],
-  graphOpen: false, ptag: null, gstatus: '', gtagName: '', psel: null, ptab: 'info', ptable: null, pparents: [], pchildren: [], sedge: '', gcontrol: localStorage.getItem('adm.control2') || 'mouse', gsens: +(localStorage.getItem('adm.sens') || 1), ginvert: localStorage.getItem('adm.invert') === '1',
+  graphOpen: false, ptag: null, gstatus: '', gtagName: '', psel: null, ptab: 'info', ptable: null, pparents: [], pchildren: [], sedge: '', gcontrol: localStorage.getItem('dbm.control2') || 'mouse', gsens: +(localStorage.getItem('dbm.sens') || 1), ginvert: localStorage.getItem('dbm.invert') === '1',
   km: mergeKeymap(null), kmOpen: false, kmTab: 'keyboard', padInfo: '', kmDirty: false, kmLoaded: false, capture: null, // key map
   schemes: Object.entries(CONTROL_SCHEMES).map(([id, c]) => ({id, label: c.label})), gmode: '3d', g2d: false, g2dSaved: [], gnorm: false, gcols: true, gtags: [], gscen: 0, gstep: -1, ginfo: '',
 
@@ -176,7 +176,7 @@ function modeler() { return {
   get canNotes() { return (this.s?.access ?? 'edit') !== 'read_only'; },
   async saveNotes(t) { try { await this.call('PUT', this.p(`/tables/${t.id}/notes`), {notes: t.notes}); this.flash('Notes saved'); } catch (e) { this.flash(e.message, true); await this.reload(); } },
   async call(method, path, body) {
-    const r = await fetch(ADM.base + path, { method, credentials: 'same-origin',
+    const r = await fetch(DBM.base + path, { method, credentials: 'same-origin',
       headers: {'Accept':'application/json','Content-Type':'application/json','X-CSRF-TOKEN': document.querySelector('meta[name=csrf-token]').content},
       body: body ? JSON.stringify(body) : undefined });
     if (r.status === 204) return null;
@@ -188,13 +188,13 @@ function modeler() { return {
   p(path) { return `/projects/${this.pid}${path}`; },
   async init() {
     await this.loadProjects();
-    const last = +localStorage.getItem('adm.pid');
+    const last = +localStorage.getItem('dbm.pid');
     if (last && this.projects.some(p => p.id === last)) { this.pid = last; await this.loadProject(); }
   },
   async loadProjects() { this.projects = await this.call('GET', '/projects'); },
   async loadProject() {
     if (!this.pid) { this.s = null; return; }
-    localStorage.setItem('adm.pid', this.pid);
+    localStorage.setItem('dbm.pid', this.pid);
     await this.reload();
     this.tid = this.s.tables[0]?.id ?? null; this.sid = this.s.scenarios[0]?.id ?? null;
     this.normTags = []; this.aiTags = []; this.gtags = []; this.g2d = false; this.gmode = '3d'; this.gscen = 0; this.gstep = -1;
@@ -217,7 +217,7 @@ function modeler() { return {
   },
   async deleteProject() {
     if (!confirm(`Delete the whole design "${this.s.project.name}"?`)) return;
-    await this.call('DELETE', this.p('')); this.pid = ''; this.s = null; localStorage.removeItem('adm.pid'); await this.loadProjects();
+    await this.call('DELETE', this.p('')); this.pid = ''; this.s = null; localStorage.removeItem('dbm.pid'); await this.loadProjects();
   },
   async saveProject() {
     const {name, description, ai_instructions} = this.s.project;
@@ -432,7 +432,7 @@ function modeler() { return {
   async saveKm() { try { await this.call('PUT', '/keymap', this.km); this.kmDirty = false; this.flash('Key map saved to your profile'); } catch (e) { this.flash(e.message, true); } },
   exportKm() {
     const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(this.km, null, 2)], {type: 'application/json'}));
-    a.download = 'ai-db-modeler-keymap.json'; a.click();
+    a.download = 'db-modeler-keymap.json'; a.click();
   },
   importKm(ev) {
     const f = ev.target.files[0]; if (!f) return; const r = new FileReader();
@@ -500,7 +500,7 @@ function modeler() { return {
   },
   setControl() {
     if (!CONTROL_SCHEMES[this.gcontrol]) this.gcontrol = 'mouse';
-    localStorage.setItem('adm.control2', this.gcontrol); localStorage.setItem('adm.sens', this.gsens); localStorage.setItem('adm.invert', this.ginvert ? '1' : '0');
+    localStorage.setItem('dbm.control2', this.gcontrol); localStorage.setItem('dbm.sens', this.gsens); localStorage.setItem('dbm.invert', this.ginvert ? '1' : '0');
     G.opts = {sens: +this.gsens, invert: this.ginvert}; G.setControl(this.gcontrol);
   },
   controlHint() { return CONTROL_SCHEMES[this.gcontrol]?.hint(this.gmode) || ''; },

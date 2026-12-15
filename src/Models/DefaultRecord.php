@@ -1,6 +1,6 @@
 <?php
 
-namespace AiDbModeler\Models;
+namespace DbModeler\Models;
 
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -9,7 +9,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 /** A default (seed) row of a designed table. */
 class DefaultRecord extends Model
 {
-    protected $table = 'adm_records';
+    protected $table = 'dbm_records';
     protected $guarded = ['id'];
     protected $casts = ['values' => 'array'];
 

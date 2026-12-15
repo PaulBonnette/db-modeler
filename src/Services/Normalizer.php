@@ -1,6 +1,6 @@
 <?php
 
-namespace AiDbModeler\Services;
+namespace DbModeler\Services;
 
 use Illuminate\Support\Str;
 

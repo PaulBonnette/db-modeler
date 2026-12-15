@@ -1,6 +1,6 @@
 <?php
 
-namespace AiDbModeler;
+namespace DbModeler;
 
 use Illuminate\Http\Request;
 
@@ -13,7 +13,7 @@ class Access
 
     public static function of(?object $user): string
     {
-        $level = $user->{config('ai-db-modeler.access_column', 'adm_access')} ?? self::EDIT;
+        $level = $user->{config('db-modeler.access_column', 'dbm_access')} ?? self::EDIT;
 
         return in_array($level, self::levels(), true) ? $level : self::EDIT;
     }

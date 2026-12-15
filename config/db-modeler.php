@@ -1,19 +1,19 @@
 <?php
 
 return [
-    // URL prefix the tool lives under: /ai-db-modeler
-    'prefix' => 'ai-db-modeler',
+    // URL prefix the tool lives under: /db-modeler
+    'prefix' => 'db-modeler',
 
     // Who may use it. Add 'can:something' to restrict further.
     'middleware' => ['web', 'auth'],
 
     // Per-user permission, stored on the users table by the package migration:
     // edit (default: everything) | read_only | notes_only (read only, but may write table notes).
-    // Change it with: php artisan ai-db-modeler:access <id or email> <level>
+    // Change it with: php artisan db-modeler:access <id or email> <level>
     'users_table' => 'users',
-    'access_column' => 'adm_access',
+    'access_column' => 'dbm_access',
 
-    // Where each user's saved key map is stored: <disk>/ai-db-modeler/keymaps/u<user id>.json. null = the default filesystem disk.
+    // Where each user's saved key map is stored: <disk>/db-modeler/keymaps/u<user id>.json. null = the default filesystem disk.
     'keymap_disk' => null,
 
     // Column types offered in the field editor.

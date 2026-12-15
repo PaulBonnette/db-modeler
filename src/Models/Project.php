@@ -1,13 +1,13 @@
 <?php
 
-namespace AiDbModeler\Models;
+namespace DbModeler\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Project extends Model
 {
-    protected $table = 'adm_projects';
+    protected $table = 'dbm_projects';
     protected $guarded = ['id'];
 
     public function tags(): HasMany { return $this->hasMany(Tag::class)->orderBy('sort')->orderBy('id'); }

@@ -1,11 +1,11 @@
 <?php
 
-namespace AiDbModeler\Database\Seeders;
+namespace DbModeler\Database\Seeders;
 
-use AiDbModeler\Models\DesignTable;
-use AiDbModeler\Models\Project;
-use AiDbModeler\Models\Relationship;
-use AiDbModeler\Models\Scenario;
+use DbModeler\Models\DesignTable;
+use DbModeler\Models\Project;
+use DbModeler\Models\Relationship;
+use DbModeler\Models\Scenario;
 use Illuminate\Database\Seeder;
 
 /** A small example design (an online shop) so the tool is not empty on first look. */

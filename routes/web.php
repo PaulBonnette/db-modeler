@@ -1,20 +1,20 @@
 <?php
 
-use AiDbModeler\Http\Controllers\KeymapController;
-use AiDbModeler\Http\Controllers\PageController;
-use AiDbModeler\Http\Controllers\ProjectController;
-use AiDbModeler\Http\Controllers\ResourceController;
+use DbModeler\Http\Controllers\KeymapController;
+use DbModeler\Http\Controllers\PageController;
+use DbModeler\Http\Controllers\ProjectController;
+use DbModeler\Http\Controllers\ResourceController;
 use Illuminate\Support\Facades\Route;
 
-Route::prefix(config('ai-db-modeler.prefix'))
-    ->middleware(config('ai-db-modeler.middleware'))
-    ->name('ai-db-modeler.')
+Route::prefix(config('db-modeler.prefix'))
+    ->middleware(config('db-modeler.middleware'))
+    ->name('db-modeler.')
     ->group(function () {
         Route::get('/', [PageController::class, 'index'])->name('index');
         Route::get('assets/{file}', [PageController::class, 'asset'])
             ->where('file', 'alpine\.min\.js|app\.js|app\.css')->name('asset');
 
-        Route::prefix('api')->middleware(\AiDbModeler\Http\Middleware\CheckAccess::class)->group(function () {
+        Route::prefix('api')->middleware(\DbModeler\Http\Middleware\CheckAccess::class)->group(function () {
             Route::get('keymap', [KeymapController::class, 'show']);
             Route::put('keymap', [KeymapController::class, 'update']);
             Route::delete('keymap', [KeymapController::class, 'destroy']);

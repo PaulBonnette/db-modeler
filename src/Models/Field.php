@@ -1,6 +1,6 @@
 <?php
 
-namespace AiDbModeler\Models;
+namespace DbModeler\Models;
 
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -8,7 +8,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class Field extends Model
 {
-    protected $table = 'adm_fields';
+    protected $table = 'dbm_fields';
     protected $guarded = ['id'];
     protected $casts = [
         'nullable' => 'boolean', 'is_unsigned' => 'boolean', 'is_primary' => 'boolean',

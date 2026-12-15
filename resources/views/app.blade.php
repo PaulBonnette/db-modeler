@@ -4,17 +4,17 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="csrf-token" content="{{ csrf_token() }}">
-<title>AI DB Modeler</title>
-<link rel="stylesheet" href="{{ route('ai-db-modeler.asset', 'app.css') }}">
-<script>window.ADM = { base: @json($base) + '/api', home: @json(url('/')) };</script>
-<script src="{{ route('ai-db-modeler.asset', 'app.js') }}"></script>
-<script defer src="{{ route('ai-db-modeler.asset', 'alpine.min.js') }}"></script>
+<title>DB Modeler</title>
+<link rel="stylesheet" href="{{ route('db-modeler.asset', 'app.css') }}">
+<script>window.DBM = { base: @json($base) + '/api', home: @json(url('/')) };</script>
+<script src="{{ route('db-modeler.asset', 'app.js') }}"></script>
+<script defer src="{{ route('db-modeler.asset', 'alpine.min.js') }}"></script>
 </head>
 <body>
 @verbatim
 <div x-data="modeler()" x-init="init()" x-cloak class="app" :class="{ro: !canEdit}">
   <header class="top">
-    <strong class="brand">AI DB Modeler</strong>
+    <strong class="brand">DB Modeler</strong>
     <select x-model.number="pid" @change="loadProject()">
       <option value="">— choose a database —</option>
       <template x-for="p in projects" :key="p.id"><option :value="p.id" x-text="p.name"></option></template>

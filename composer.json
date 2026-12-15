@@ -1,8 +1,9 @@
 {
-    "name": "local/ai-db-modeler",
-    "description": "Local-only Laravel component for modeling a database (tags, tables, relationships, scenarios) and generating AI build instructions.",
+    "name": "paulbonnette/db-modeler",
+    "description": "Design a database visually in Laravel: tags, tables, relationships and scenarios, a 2D/3D view, and AI build instructions.",
     "type": "library",
-    "license": "proprietary",
+    "license": "MIT",
+    "authors": [{ "name": "Paul Bonnette" }],
     "require": {
         "php": "^8.3",
         "illuminate/support": "^12.0|^13.0",
@@ -14,17 +15,20 @@
         "orchestra/testbench": "^10.0|^11.0",
         "phpunit/phpunit": "^11.5|^12.0"
     },
+    "suggest": {
+        "filament/filament": "Adds DB Modeler as a page in your panel (^5.0)."
+    },
     "autoload": {
         "psr-4": {
-            "AiDbModeler\\": "src/",
-            "AiDbModeler\\Database\\Seeders\\": "database/seeders/"
+            "DbModeler\\": "src/",
+            "DbModeler\\Database\\Seeders\\": "database/seeders/"
         }
     },
     "autoload-dev": {
-        "psr-4": { "AiDbModeler\\Tests\\": "tests/" }
+        "psr-4": { "DbModeler\\Tests\\": "tests/" }
     },
     "extra": {
-        "laravel": { "providers": ["AiDbModeler\\AiDbModelerServiceProvider"] }
+        "laravel": { "providers": ["DbModeler\\DbModelerServiceProvider"] }
     },
     "scripts": { "test": "phpunit" },
     "minimum-stability": "stable",

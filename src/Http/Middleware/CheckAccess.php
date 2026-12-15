@@ -1,8 +1,8 @@
 <?php
 
-namespace AiDbModeler\Http\Middleware;
+namespace DbModeler\Http\Middleware;
 
-use AiDbModeler\Access;
+use DbModeler\Access;
 use Closure;
 use Illuminate\Http\Request;
 
@@ -21,7 +21,7 @@ class CheckAccess
         $notes = Access::canNotes($request);
 
         return response()->json(['message' => $notes
-            ? 'Your profile may only edit table notes. Ask an administrator to give you edit access: php artisan ai-db-modeler:access <email> edit'
-            : 'Your profile is read-only. Ask an administrator to change it: php artisan ai-db-modeler:access <email> edit'], 403);
+            ? 'Your profile may only edit table notes. Ask an administrator to give you edit access: php artisan db-modeler:access <email> edit'
+            : 'Your profile is read-only. Ask an administrator to change it: php artisan db-modeler:access <email> edit'], 403);
     }
 }

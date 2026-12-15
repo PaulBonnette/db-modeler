@@ -1,12 +1,12 @@
 <?php
 
-namespace AiDbModeler\Http\Controllers;
+namespace DbModeler\Http\Controllers;
 
-use AiDbModeler\Access;
-use AiDbModeler\Models\Project;
-use AiDbModeler\Services\InstructionGenerator;
-use AiDbModeler\Services\Normalizer;
-use AiDbModeler\Services\StateBuilder;
+use DbModeler\Access;
+use DbModeler\Models\Project;
+use DbModeler\Services\InstructionGenerator;
+use DbModeler\Services\Normalizer;
+use DbModeler\Services\StateBuilder;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
 

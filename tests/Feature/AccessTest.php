@@ -1,8 +1,8 @@
 <?php
 
-namespace AiDbModeler\Tests\Feature;
+namespace DbModeler\Tests\Feature;
 
-use AiDbModeler\Tests\TestCase;
+use DbModeler\Tests\TestCase;
 use Illuminate\Foundation\Auth\User;
 use Illuminate\Support\Facades\Storage;
 
@@ -11,7 +11,7 @@ class AccessTest extends TestCase
     private function as(?string $level)
     {
         $u = new User(); $u->id = 7;
-        if ($level) { $u->adm_access = $level; }
+        if ($level) { $u->dbm_access = $level; }
 
         return $this->actingAs($u);
     }

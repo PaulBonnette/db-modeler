@@ -1,6 +1,6 @@
 <?php
 
-namespace AiDbModeler\Http\Controllers;
+namespace DbModeler\Http\Controllers;
 
 use Illuminate\Routing\Controller;
 
@@ -8,7 +8,7 @@ class PageController extends Controller
 {
     public function index()
     {
-        return view('ai-db-modeler::app', ['base' => url(config('ai-db-modeler.prefix'))]);
+        return view('db-modeler::app', ['base' => url(config('db-modeler.prefix'))]);
     }
 
     public function asset(string $file)

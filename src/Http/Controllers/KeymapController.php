@@ -1,6 +1,6 @@
 <?php
 
-namespace AiDbModeler\Http\Controllers;
+namespace DbModeler\Http\Controllers;
 
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
@@ -49,13 +49,13 @@ class KeymapController extends Controller
 
     private function disk()
     {
-        return Storage::disk(config('ai-db-modeler.keymap_disk'));
+        return Storage::disk(config('db-modeler.keymap_disk'));
     }
 
     private function path(Request $request): string
     {
         $id = preg_replace('/[^A-Za-z0-9_-]/', '', (string) ($request->user()?->getAuthIdentifier() ?? 'guest')) ?: 'guest';
 
-        return "ai-db-modeler/keymaps/u{$id}.json";
+        return "db-modeler/keymaps/u{$id}.json";
     }
 }

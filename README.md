@@ -1,17 +1,50 @@
-# ai-db-modeler
+# DB Modeler
 
-Local-only Laravel component (not on GitHub, no remote) for designing a database and generating the AI instructions to build it.
+A Laravel package for designing a database before you build it, then generating the AI instructions to build it.
 
-Tabs: **0 Tags** · **1 Tables & fields** (types, indexes/constraints, table + field AI instructions, tags) · **2 Relationships** · **3 Normalized view** (keys only, junction tables) · **4 AI instructions** (markdown, filter by tag, copy/download) · **5 Scenarios** (tagged, with steps that highlight tables and say how each is affected; generated as test specs).
-**Graph** (full screen): 2D, or 3D with tags as layers; tag filter; normalized toggle; scenario/step highlighting.
+- **Tags, tables, fields**, indexes, constraints, default records and relationships, with AI instructions per table and field
+- **Normalized view** and a full-screen **2D / 3D view** (tags are the third dimension), with table search
+- **Scenarios** whose steps highlight the tables they use and become test specs
+- **AI instructions** export (markdown)
+- Per-user access: edit, read only, or notes only
 
-## Use in a Laravel app
+## Install
+
+Laravel 12 or 13, PHP 8.3+. The host app needs authentication (a `login` route).
+
 ```bash
-composer config repositories.local path ../ai-db-modeler
-composer require local/ai-db-modeler:@dev
+composer config repositories.db-modeler vcs https://github.com/PaulBonnette/db-modeler
+composer require paulbonnette/db-modeler:dev-main
 php artisan migrate
 ```
-Open `/ai-db-modeler` (middleware `web`,`auth` by default; see `config/ai-db-modeler.php`).
-Optional example data: `$this->call(\AiDbModeler\Database\Seeders\DemoSeeder::class);`
 
-Tests: `composer install && vendor/bin/phpunit`.
+Open `/db-modeler`. The middleware is `web`, `auth`: **every signed-in user can edit by default**. Restrict that in the config
+(`php artisan vendor:publish --tag=db-modeler-config`) or per user:
+
+```bash
+php artisan db-modeler:access someone@example.com read_only
+```
+
+## Filament 5
+
+Add the plugin to your panel and DB Modeler appears as a page:
+
+```php
+use DbModeler\Filament\DbModelerPlugin;
+
+$panel->plugin(DbModelerPlugin::make());
+```
+
+The page frames the tool, so the panel must use the same auth guard as the `web` middleware.
+
+## Example data
+
+`$this->call(\DbModeler\Database\Seeders\DemoSeeder::class);`
+
+## Tests
+
+`composer install && vendor/bin/phpunit`
+
+## License
+
+MIT
