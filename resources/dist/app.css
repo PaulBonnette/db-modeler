@@ -129,3 +129,4 @@ textarea.notes{width:100%;box-sizing:border-box;font-family:inherit}
 aside .item.hit{background:#fef08a;border-color:#eab308}
 aside .item.hit.on{border-color:var(--pri);box-shadow:0 0 0 2px var(--pri)}
 aside .item.miss{opacity:.4}
+.tbody h4.rel{margin:12px 0 4px}

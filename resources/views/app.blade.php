@@ -522,6 +522,12 @@
               <span x-text="ptable.fields.length+' fields'"></span><span x-text="pparents.length+' parents'"></span><span x-text="pchildren.length+' children'"></span></div>
           </div></template>
           <p class="desc" x-show="!ptable">Junction table created for a many-to-many relationship. It only holds the two keys that join its parents.</p>
+          <h4 class="rel" x-text="'Parents ('+pparents.length+')'"></h4>
+          <p class="hint" x-show="!pparents.length">None.</p>
+          <template x-for="p in pparents" :key="p.id+p.text"><button class="link" @click="goto(p.id)"><span class="lname"><b x-text="p.name"></b><span class="dots"><template x-for="t in p.tags" :key="t"><i :style="'background:'+tagColor(t)"></i></template></span></span><small x-text="p.text"></small></button></template>
+          <h4 class="rel" x-text="'Children ('+pchildren.length+')'"></h4>
+          <p class="hint" x-show="!pchildren.length">None.</p>
+          <template x-for="p in pchildren" :key="p.id+p.text+p.kind"><button class="link" @click="goto(p.id)"><span class="lname"><b x-text="p.name"></b><em x-show="p.kind" x-text="p.kind"></em><span class="dots"><template x-for="t in p.tags" :key="t"><i :style="'background:'+tagColor(t)"></i></template></span></span><small x-text="p.text"></small></button></template>
         </div>
         <div class="tbody" x-show="ptab==='fields'">
           <template x-if="ptable"><div>
