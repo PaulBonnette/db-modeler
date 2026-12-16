@@ -1,3 +1,4 @@
+{{-- DB Modeler. SPDX-License-Identifier: MIT --}}
 <!DOCTYPE html>
 <html lang="en">
 <head>

@@ -1,3 +1,4 @@
+{{-- DB Modeler. SPDX-License-Identifier: MIT --}}
 <x-filament-panels::page>
     {{-- The tool has its own scripts and styles; a frame keeps them and the panel's from colliding. --}}
     <iframe src="{{ route('db-modeler.index') }}" title="DB Modeler" allow="fullscreen; gamepad" allowfullscreen

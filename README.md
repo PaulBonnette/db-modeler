@@ -48,4 +48,4 @@ The page frames the tool, so the panel must use the same auth guard as the `web`
 
 ## License
 
-MIT
+[MIT](LICENSE)

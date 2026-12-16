@@ -1,4 +1,5 @@
 <?php
+// SPDX-License-Identifier: MIT
 
 use DbModeler\Http\Controllers\FileController;
 use DbModeler\Http\Controllers\KeymapController;

@@ -1,3 +1,4 @@
+/* DB Modeler. SPDX-License-Identifier: MIT */
 /* DB Modeler front end. Alpine app + a small canvas graph (2D, and 3D with tags as layers). No build step. */
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 

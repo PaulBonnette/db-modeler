@@ -1,4 +1,5 @@
 <?php
+// SPDX-License-Identifier: MIT
 
 return [
     // URL prefix the tool lives under: /db-modeler

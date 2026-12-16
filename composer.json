@@ -3,6 +3,7 @@
     "description": "Design a database visually in Laravel: tags, tables, relationships and scenarios, a 2D/3D view, and AI build instructions.",
     "type": "library",
     "license": "MIT",
+    "keywords": ["laravel", "filament", "database", "schema", "modeling"],
     "authors": [{ "name": "Paul Bonnette" }],
     "require": {
         "php": "^8.3",
