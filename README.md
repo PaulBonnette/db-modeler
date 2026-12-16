@@ -1,6 +1,6 @@
 # DB Modeler
 
-A Laravel package for designing a database before you build it, then generating the AI instructions to build it.
+**Thanks to AI, programming has changed forever.** DB Modeler is a Laravel package that helps you design your application's database inside your own app, then drafts the instructions an AI needs to build the finished application.
 
 - **Tags, tables, fields**, indexes, constraints, default records and relationships, with AI instructions per table and field
 - **Normalized view** and a full-screen **2D / 3D view** (tags are the third dimension), with table search
