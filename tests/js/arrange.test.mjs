@@ -54,8 +54,9 @@ test('spread: every tag keeps its own strip (columns of the plane); tables insid
   assert.ok(lefts.size > 1, 'not a single column');
 });
 
-test('grid: each tag fills its own rows', () => {
-  assert.ok(separate(arrange('grid', nodes, edges, opts), 'y'));
+test('grid: equal cells, each tag in its own columns', () => {
+  const pos = arrange('grid', nodes, edges, opts);
+  assert.ok(separate(pos, 'x'));
 });
 
 test('tags stay together when the view shows only some of them (focusTags)', () => {
@@ -110,6 +111,24 @@ test('many tables: 150 random-sized tables never overlap in any arrangement', ()
   const big = Array.from({length: 150}, (_, i) => ({id: i + 1, name: 'B' + i, w: 90 + rnd() * 160, h: 30 + rnd() * 250, tags: [1 + Math.floor(rnd() * 4)], x: rnd() * 300, y: rnd() * 300}));
   const be = Array.from({length: 180}, () => ({parent: 1 + Math.floor(rnd() * 150), child: 1 + Math.floor(rnd() * 150)}));
   for (const kind of Object.keys(KINDS)) assert.deepEqual(overlaps(big, arrange(kind, big, be, {tagOrder: [1, 2, 3, 4]}), 0), [], kind);
+});
+
+// every kind: a child is always fully below each of its parents (random acyclic schema, tags and sizes mixed)
+test('parents are above children in every arrangement, across tags too', () => {
+  let s = 3; const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
+  const T = Array.from({length: 120}, (_, i) => ({id: i + 1, name: 'p' + i, w: 90 + rnd() * 160, h: 30 + rnd() * 200, tags: [1 + Math.floor(rnd() * 6)], x: rnd() * 400, y: rnd() * 400}));
+  const E = Array.from({length: 150}, () => { const a = 1 + Math.floor(rnd() * 119), b = a + 1 + Math.floor(rnd() * (120 - a)); return {parent: a, child: b}; });
+  for (const kind of Object.keys(KINDS)) {
+    const pos = arrange(kind, T, E, {tagOrder: [1, 2, 3, 4, 5, 6]}), by = id => T.find(n => n.id === id);
+    E.forEach(e => assert.ok(pos.get(e.child).y - by(e.child).h / 2 >= pos.get(e.parent).y + by(e.parent).h / 2 - 1e-6, `${kind}: ${e.parent} -> ${e.child}`));
+    assert.deepEqual(overlaps(T, pos, 0), [], kind);
+  }
+});
+test('columns and spread: parents above children in the small schema, and tags still stay together', () => {
+  for (const kind of ['columns', 'grid', 'spread', 'bytag']) {
+    const pos = arrange(kind, nodes, edges, opts);
+    [[1, 2], [1, 3], [2, 4], [3, 4], [4, 5], [6, 7], [7, 8], [8, 9], [7, 10]].forEach(([p, c]) => assert.ok(pos.get(c).y - nodes[c - 1].h / 2 >= pos.get(p).y + nodes[p - 1].h / 2 - 1e-6, `${kind} ${p}->${c}`));
+  }
 });
 
 test('unknown arrangement is an error', () => assert.throws(() => arrange('nope', nodes, edges), /Unknown arrangement/));

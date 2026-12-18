@@ -54,31 +54,52 @@
     return best;
   }
 
-  /** Columns: every column holds one tag only. A tag with many tables continues in the next column; tags go left to right. */
-  function columns(nodes, edges, o) {
+  /** Tag columns, filled top to bottom. A table goes into the tag's column where it can sit highest, but always below all of its parents
+   *  (so parents are above children everywhere, across tags too). uniform: equal cells (the grid) instead of tight columns. */
+  function bands(nodes, edges, o, uniform) {
     const pos = new Map(); if (!nodes.length) return pos;
-    const area = nodes.reduce((s, n) => s + (n.w + o.gap) * (n.h + o.gap), 0), T = Math.max(...nodes.map(n => n.h), Math.sqrt(area / 1.6)); // column height that makes the whole a 16:10 screen
+    const {parents, depth} = hierarchy(nodes, edges), gap = o.gap, groups = groupsOf(nodes, o), byId = new Map(nodes.map(n => [n.id, n]));
+    const cw = Math.max(...nodes.map(n => n.w)), ch = Math.max(...nodes.map(n => n.h)), W = n => uniform ? cw : n.w, H = n => uniform ? ch : n.h;
+    const T = Math.max(ch, Math.sqrt(nodes.reduce((s, n) => s + (W(n) + gap) * (H(n) + gap), 0) / 1.6)); // column height that makes the whole a 16:10 screen
+    const rank = new Map(); groups.forEach(([, g], i) => g.forEach(n => rank.set(n.id, i)));
+    const cols = new Map(groups.map(([t, g]) => [t, Array.from({length: Math.max(1, Math.ceil(g.reduce((s, n) => s + H(n) + gap, 0) / T))}, () => ({bottom: 0, items: []}))]));
+    const placed = new Map();
+    [...nodes].sort((a, b) => depth.get(a.id) - depth.get(b.id) || rank.get(a.id) - rank.get(b.id) || byName(a, b)).forEach(n => {
+      const above = Math.max(0, ...parents.get(n.id).map(p => placed.get(p).top + H(byId.get(p)) + gap));
+      let best = null, top = 1e18;
+      cols.get(primary(n, o)).forEach(c => { const t = Math.max(c.bottom, above); if (t < top - 1e-9) { top = t; best = c; } });
+      best.bottom = top + H(n) + gap; best.items.push({n, top}); placed.set(n.id, {top});
+    });
     let x = 0;
-    groupsOf(nodes, o).forEach(([, g]) => {
-      const cols = []; let col = [], H = 0;
-      g.forEach(n => { if (col.length && H + n.h > T) { cols.push(col); col = []; H = 0; } col.push(n); H += n.h + o.gap; });
-      if (col.length) cols.push(col);
-      cols.forEach(c => { const w = Math.max(...c.map(n => n.w)); let y = 0; c.forEach(n => { put(pos, n, x + n.w / 2, y + n.h / 2); y += n.h + o.gap; }); x += w + o.gap; });
-      x += o.gap * 2; // a wider gutter between tags
+    groups.forEach(([t]) => {
+      cols.get(t).filter(c => c.items.length).forEach(c => {
+        const w = Math.max(...c.items.map(i => W(i.n)));
+        c.items.forEach(({n, top}) => put(pos, n, x + (uniform ? w / 2 : n.w / 2), top + H(n) / 2));
+        x += w + gap;
+      });
+      x += gap * 2; // a wider gutter between tags
     });
     return center(pos);
   }
+  const columns = (nodes, edges, o) => bands(nodes, edges, o, false);
+  const grid = (nodes, edges, o) => bands(nodes, edges, o, true);
 
-  /** Compact grid: equal cells in rows; each tag fills its own rows, so a tag is one band across the plane. */
-  function grid(nodes, edges, o) {
-    const pos = new Map(); if (!nodes.length) return pos;
-    const cw = Math.max(...nodes.map(n => n.w)) + o.gap, ch = Math.max(...nodes.map(n => n.h)) + o.gap;
-    const c = Math.max(1, Math.round(Math.sqrt(nodes.length * ch * 1.6 / cw))); let row = 0;
-    groupsOf(nodes, o).forEach(([, g]) => { g.forEach((n, i) => put(pos, n, (i % c) * cw + cw / 2, (row + Math.floor(i / c)) * ch + ch / 2)); row += Math.ceil(g.length / c) + .5; });
-    return center(pos);
+  /** Final pass for arrangements that place tables by x first: tables only ever move down, until each is below all its parents and touches nothing. */
+  function gravity(pos, nodes, edges, o) {
+    const {parents} = hierarchy(nodes, edges), byId = new Map(nodes.map(n => [n.id, n]));
+    // process from the top, but never a child before its parents
+    const done = new Set(), queue = [...nodes].sort((a, b) => (pos.get(a.id).y - a.h / 2) - (pos.get(b.id).y - b.h / 2) || byName(a, b)), placed = [];
+    while (queue.length) {
+      const i = queue.findIndex(n => parents.get(n.id).every(p => done.has(p))), n = queue.splice(i < 0 ? 0 : i, 1)[0], p = pos.get(n.id);
+      let top = Math.max(p.y - n.h / 2, ...parents.get(n.id).map(q => pos.get(q).y + byId.get(q).h / 2 + o.gap));
+      for (let moved = true; moved;) { moved = false; placed.forEach(m => { const q = pos.get(m.id);
+        if (Math.abs(q.x - p.x) < (m.w + n.w) / 2 + o.gap && top < q.y + m.h / 2 + o.gap && top + n.h > q.y - m.h / 2 - o.gap) { top = q.y + m.h / 2 + o.gap; moved = true; } }); }
+      p.y = top + n.h / 2; placed.push(n); done.add(n.id);
+    }
+    return pos;
   }
 
-  /** Spread: each tag keeps its own strip (left to right). Inside a strip the present arrangement is kept, but tables are pushed apart until none touch. */
+  /** Spread: each tag keeps its own strip (left to right). Inside a strip the present arrangement is kept, but tables are pushed apart until none touch and every table is below its parents. */
   function spread(nodes, edges, o) {
     const pos = new Map(); if (!nodes.length) return pos;
     let cursor = 0;
@@ -102,7 +123,7 @@
       P.forEach(p => pos.set(p.id, {x: p.x - x0 + cursor, y: p.y - (y0 + y1) / 2, w: p.w, h: p.h}));
       cursor += x1 - x0 + o.gap * 3;
     });
-    return center(pos);
+    return center(gravity(pos, nodes, edges, o));
   }
 
   /** Parents of each table, loops cut (an edge that closes a loop is ignored). Returns {parents, kids, depth}. */
@@ -182,7 +203,7 @@
       row.forEach(b => { const s = columnsOf(b, bestCols(b, o.gap, 1.2), o.gap, pos, x, y); x += s.w + gap; H = Math.max(H, s.h); });
       y += H + gap;
     });
-    return center(pos);
+    return center(gravity(pos, nodes, edges, o));
   }
 
   /** Overlap check shared by the tests and the app. Returns the pairs of ids that touch (less than `gap` apart). */
@@ -196,9 +217,9 @@
   }
 
   const KINDS = {
-    columns: {label: 'Columns', hint: 'Tables in columns, top to bottom. Each column holds one tag only.', run: columns},
+    columns: {label: 'Columns', hint: 'Tables in columns, top to bottom. Each column holds one tag only, parents above children.', run: columns},
     spread: {label: 'Spread', hint: 'Each tag gets its own strip; tables inside keep their place but are pushed apart until none touch.', run: spread},
-    grid: {label: 'Compact grid', hint: 'Equal cells in rows; each tag fills its own rows. The smallest footprint.', run: grid},
+    grid: {label: 'Compact grid', hint: 'Equal cells; each tag fills its own columns, parents above children.', run: grid},
     layers: {label: 'Layers (parents above)', hint: 'One row per foreign-key level: parents on top, children below, tags kept together in a row.', run: layers},
     family: {label: 'Family tree (min. distance)', hint: 'Each child directly below its parent at the minimum distance.', run: family},
     bytag: {label: 'Blocks by tag', hint: 'One compact block per tag, side by side.', run: byTag},
