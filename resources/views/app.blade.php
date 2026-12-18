@@ -407,6 +407,8 @@
       <select x-model.number="gscen" @change="startScenario()"><option value="0">Scenario highlight: none</option>
         <template x-for="sc in s.scenarios" :key="sc.id"><option :value="sc.id" x-text="sc.name"></option></template></select>
       <span class="grow"></span>
+      <button x-show="gmode==='3d'" @click="gaction('rot-')" title="Rotate the 3D view to the left (also: right-drag, or Ctrl / Alt-drag)" aria-label="Rotate left">⟲</button>
+      <button x-show="gmode==='3d'" @click="gaction('rot+')" title="Rotate the 3D view to the right" aria-label="Rotate right">⟳</button>
       <button x-show="gmode==='3d'" @click="gaction('reset')">Reset view</button>
       <button :class="{on: kmOpen}" @click="kmOpen=!kmOpen; if(!kmOpen) stopCapture()">Key map<span x-show="kmDirty"> •</span></button>
       <button @click="relayout()">Re-layout</button>

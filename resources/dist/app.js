@@ -547,6 +547,7 @@ function modeler() { return {
   controlHint() { return CONTROL_SCHEMES[this.gcontrol]?.hint(this.gmode) || ''; },
   gaction(a) {
     if (a === 'reset') { G.resetView(); G.draw(); }
+    else if (a === 'rot-') G.rotate(-.2); else if (a === 'rot+') G.rotate(.2);
     else if (a === 'toggle') this.set2d(!this.g2d);
     else if (this.gscenObj()) this.stepTo(this.gstep + (a === 'next' ? 1 : -1));
   },
@@ -780,6 +781,8 @@ class Graph {
     c.zoom = this.clampZoom(c.zoom * Math.exp((v.z || 0) * dt * 1.5 * k));
     return true;
   }
+  /** Turn the 3D view by an angle (buttons: works with every control scheme, and without a modifier key). */
+  rotate(d) { if (this.mode !== '3d') return; this.stopGlide(); this.fitted = false; this.c3.yaw += d; this.draw(); }
   stopGlide() { this._glide = null; this._glideOff?.(); this._glideOff = null; }
   /** Smoothly slide the view so the screen point (x, y) ends up in the middle. */
   /** Turn the structure face-on (yaw 0) in a short animation, then call cb.flatDone: used to fly a tag out into the 2D view. */
@@ -1087,13 +1090,13 @@ class Graph {
     const cv = this.cv; let st = null;
     const pos = e => { const r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
     cv.addEventListener('contextmenu', e => e.preventDefault());
-    cv.addEventListener('mousedown', e => { const [x, y] = pos(e); const node = this.hit(x, y); st = {x, y, node, cap: node ? null : this.capAt(x, y), pan: e.button === 2 || e.shiftKey, rot: e.button === 2 || e.ctrlKey, shift: e.shiftKey, moved: false}; cv.style.cursor = 'grabbing'; });
+    cv.addEventListener('mousedown', e => { const [x, y] = pos(e); const node = this.hit(x, y); st = {x, y, node, cap: node ? null : this.capAt(x, y), pan: e.button === 2 || e.shiftKey, rot: e.button === 2 || e.ctrlKey || e.altKey || e.metaKey, shift: e.shiftKey, moved: false}; cv.style.cursor = 'grabbing'; });
     window.addEventListener('mousemove', e => {
       if (!st) return; const [x, y] = pos(e), dx = x - st.x, dy = y - st.y; st.x = x; st.y = y; if (Math.abs(dx) + Math.abs(dy) > 0) st.moved = true;
       const c = this.cam; this.stopGlide(); this.fitted = false;
       if (st.node && this.mode === '2d' && !st.pan) { st.node.x += dx / c.zoom; st.node.y += dy / c.zoom; st.node.drag = true; }
       else if (!this.mouseCam) { /* camera is driven by the chosen control scheme */ }
-      else if (this.mode === '3d' && st.rot) c.yaw += dx * .008; // right-drag (or Ctrl-drag): left / right rotates the whole structure; a plain drag pans
+      else if (this.mode === '3d' && st.rot) c.yaw += dx * .008; // right-drag (or Ctrl / Alt / Cmd-drag): left / right rotates the whole structure; a plain drag pans
       else { c.px += dx; c.py += dy; }
       this.draw();
     });

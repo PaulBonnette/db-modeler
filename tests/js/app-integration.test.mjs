@@ -8,15 +8,15 @@ const Arrange = createRequire(import.meta.url)('../../resources/dist/arrange.js'
 const src = fs.readFileSync(new URL('../../resources/dist/app.js', import.meta.url), 'utf8');
 
 function boot() {
-  const noop = () => {};
+  const noop = () => {}, H = {cv: {}, win: {}};
   const ctx = new Proxy({}, {get: (t, k) => k === 'measureText' ? s => ({width: String(s).length * 7}) : noop, set: () => true});
-  const el = {getContext: () => ctx, getBoundingClientRect: () => ({width: 1200, height: 700, left: 0, top: 0}), addEventListener: noop, style: {}};
-  const win = {addEventListener: noop, devicePixelRatio: 1, DBM: {base: '', home: ''}, Arrange, requestAnimationFrame: noop, cancelAnimationFrame: noop,
+  const el = {getContext: () => ctx, getBoundingClientRect: () => ({width: 1200, height: 700, left: 0, top: 0}), addEventListener: (n, f) => H.cv[n] = f, style: {}};
+  const win = {addEventListener: (n, f) => H.win[n] = f, devicePixelRatio: 1, DBM: {base: '', home: ''}, Arrange, requestAnimationFrame: f => f(), cancelAnimationFrame: noop,
     localStorage: {getItem: () => null, setItem: noop}, navigator: {}, ResizeObserver: class { observe() {} }, document: {addEventListener: noop, createElement: () => el}};
   win.window = win; const sb = vm.createContext(win);
   vm.runInContext(src, sb);
   sb.el = el;
-  return {run: code => vm.runInContext(code, sb), sb};
+  return {run: code => vm.runInContext(code, sb), sb, H};
 }
 
 test('arrange in the real app: all tags, then one tag; no overlap, centred, face-on, one step undo', () => {
@@ -63,4 +63,18 @@ test('arrange in the real app: all tags, then one tag; no overlap, centred, face
   run(`m.s.access = 'read_only'; var snap = JSON.stringify(G.nodes.map(n => [n.x, n.y])); m.arrange('grid');`);
   assert.equal(run(`JSON.stringify(G.nodes.map(n => [n.x, n.y])) === snap`), true);
   void sb;
+});
+
+test('the 3D view rotates by dragging (right button, Ctrl, Alt) and by the rotate buttons, in plane and in 3D-arranged views', () => {
+  const {run, H} = boot();
+  run(`
+    var tags = [{id: 1, color: '#f00'}, {id: 2, color: '#0f0'}];
+    var nodes = Array.from({length: 12}, (_, i) => ({id: i + 1, name: 't' + i, tags: [1 + i % 2], cols: [], x: i * 200, y: 0, z: null}));
+    G = new Graph(el, el, {select() {}, moved() {}}); G.setData(nodes, [], tags); G.setView('3d', [], null); G.fit(); G.draw();`);
+  const yaw = () => run('G.cam.yaw'), drag = (m, dx) => { H.cv.mousedown({clientX: 500, clientY: 300, button: 0, ...m}); H.win.mousemove({clientX: 500 + dx, clientY: 300}); H.win.mouseup({}); };
+  for (const volume of [false, true]) {
+    if (volume) run('G.nodes.forEach((n, i) => n.z = (i % 3) * 220); G.dirty = true; G.fit(); G.draw();');
+    for (const m of [{ctrlKey: true}, {altKey: true}, {button: 2}]) { const y = yaw(); drag(m, 100); assert.ok(yaw() > y + .5, `${volume} ${JSON.stringify(m)}`); }
+    const y = yaw(); run('G.rotate(.2)'); assert.ok(Math.abs(yaw() - y - .2) < 1e-9); run('G.rotate(-.2)'); assert.ok(Math.abs(yaw() - y) < 1e-9);
+  }
 });
