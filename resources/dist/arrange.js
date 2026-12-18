@@ -2,7 +2,7 @@
  * Every arrangement takes the tables of the current view and returns new centre positions that never overlap.
  *   nodes: [{id, x, y, w, h, tags: [tagId]}]   (x, y: centre, may be null)
  *   edges: [{parent, child, m2m}]               (foreign keys; parent is the referenced table)
- *   opts:  {tagOrder: [tagId], gap, minDist}
+ *   opts:  {tagOrder: [tagId], focusTags: [tagId] (tags shown in this view), gap, minDist}
  * Result: Map id -> {x, y}, centred on 0,0. */
 (function (root) {
   const GAP = 40, MIN_DIST = 70;
@@ -18,11 +18,19 @@
   };
   const put = (pos, n, x, y) => pos.set(n.id, {x, y, w: n.w, h: n.h});
 
-  /** Nodes ordered so tables of the same tag sit together (first tag in tag order), then by name. */
-  function tagSorted(nodes, tagOrder = []) {
-    const rank = n => { const r = (n.tags || []).map(t => tagOrder.indexOf(t)).filter(i => i >= 0); return r.length ? Math.min(...r) : 1e9; };
-    return [...nodes].sort((a, b) => rank(a) - rank(b) || byName(a, b));
+  /** The tag a table is filed under: its first tag (in tag order), preferring the tags shown in this view. null = no tag. */
+  function primary(n, o) {
+    const order = o.tagOrder || [], f = o.focusTags && o.focusTags.length ? o.focusTags : null;
+    const c = (n.tags || []).filter(t => order.includes(t) && (!f || f.includes(t))).sort((x, y) => order.indexOf(x) - order.indexOf(y));
+    return c.length ? c[0] : null;
   }
+  /** Tables grouped by tag, in tag order (untagged last), each group sorted by name. Returns [[tag, nodes]]. */
+  function groupsOf(nodes, o) {
+    const order = o.tagOrder || [], m = new Map();
+    [...nodes].sort(byName).forEach(n => { const t = primary(n, o); (m.get(t) || m.set(t, []).get(t)).push(n); });
+    return [...m.entries()].sort((a, b) => (a[0] == null ? 1e9 : order.indexOf(a[0])) - (b[0] == null ? 1e9 : order.indexOf(b[0])));
+  }
+  const tagSorted = (nodes, o) => groupsOf(nodes, o).flatMap(g => g[1]);
 
   /** Pack a list into `cols` columns, each filled top to bottom, columns as wide as their widest table. Returns the size. */
   function columnsOf(list, cols, gap, pos, ox = 0, oy = 0) {
@@ -46,43 +54,54 @@
     return best;
   }
 
-  /** Columns: tables of a tag stay together, top to bottom, left to right. */
+  /** Columns: every column holds one tag only. A tag with many tables continues in the next column; tags go left to right. */
   function columns(nodes, edges, o) {
-    const pos = new Map(), list = tagSorted(nodes, o.tagOrder);
-    columnsOf(list, bestCols(list, o.gap), o.gap, pos); return center(pos);
-  }
-
-  /** Compact grid: equal-size cells, sorted by tag then name. */
-  function grid(nodes, edges, o) {
-    const pos = new Map(), list = tagSorted(nodes, o.tagOrder); if (!list.length) return pos;
-    const cw = Math.max(...list.map(n => n.w)) + o.gap, ch = Math.max(...list.map(n => n.h)) + o.gap;
-    const c = Math.max(1, Math.round(Math.sqrt(list.length * ch * 1.6 / cw)));
-    list.forEach((n, i) => put(pos, n, (i % c) * cw + cw / 2, Math.floor(i / c) * ch + ch / 2));
+    const pos = new Map(); if (!nodes.length) return pos;
+    const area = nodes.reduce((s, n) => s + (n.w + o.gap) * (n.h + o.gap), 0), T = Math.max(...nodes.map(n => n.h), Math.sqrt(area / 1.6)); // column height that makes the whole a 16:10 screen
+    let x = 0;
+    groupsOf(nodes, o).forEach(([, g]) => {
+      const cols = []; let col = [], H = 0;
+      g.forEach(n => { if (col.length && H + n.h > T) { cols.push(col); col = []; H = 0; } col.push(n); H += n.h + o.gap; });
+      if (col.length) cols.push(col);
+      cols.forEach(c => { const w = Math.max(...c.map(n => n.w)); let y = 0; c.forEach(n => { put(pos, n, x + n.w / 2, y + n.h / 2); y += n.h + o.gap; }); x += w + o.gap; });
+      x += o.gap * 2; // a wider gutter between tags
+    });
     return center(pos);
   }
 
-  /** Spread: keep the present arrangement as far as possible, but push tables apart until none touch. */
+  /** Compact grid: equal cells in rows; each tag fills its own rows, so a tag is one band across the plane. */
+  function grid(nodes, edges, o) {
+    const pos = new Map(); if (!nodes.length) return pos;
+    const cw = Math.max(...nodes.map(n => n.w)) + o.gap, ch = Math.max(...nodes.map(n => n.h)) + o.gap;
+    const c = Math.max(1, Math.round(Math.sqrt(nodes.length * ch * 1.6 / cw))); let row = 0;
+    groupsOf(nodes, o).forEach(([, g]) => { g.forEach((n, i) => put(pos, n, (i % c) * cw + cw / 2, (row + Math.floor(i / c)) * ch + ch / 2)); row += Math.ceil(g.length / c) + .5; });
+    return center(pos);
+  }
+
+  /** Spread: each tag keeps its own strip (left to right). Inside a strip the present arrangement is kept, but tables are pushed apart until none touch. */
   function spread(nodes, edges, o) {
-    const pos = new Map(), N = [...nodes].sort(byName);
-    if (!N.length) return pos;
-    // tables without a position (or stacked on the same spot) get a deterministic place on a spiral
-    const seen = new Set();
-    N.forEach((n, i) => {
-      let x = n.x, y = n.y; const k = x == null || y == null ? '' : Math.round(x) + ',' + Math.round(y);
-      if (k === '' || seen.has(k)) { const a = i * 2.4, r = 40 * Math.sqrt(i + 1); x = (x ?? 0) + Math.cos(a) * r; y = (y ?? 0) + Math.sin(a) * r; }
-      seen.add(Math.round(x) + ',' + Math.round(y)); put(pos, n, x, y);
-    });
-    const P = N.map(n => pos.get(n.id));
-    for (let it = 0; it < 4000; it++) {
-      let hit = false;
-      for (let i = 0; i < P.length; i++) for (let j = i + 1; j < P.length; j++) {
-        const a = P[i], b = P[j], dx = b.x - a.x, dy = b.y - a.y;
-        const ox = (a.w + b.w) / 2 + o.gap - Math.abs(dx), oy = (a.h + b.h) / 2 + o.gap - Math.abs(dy);
-        if (ox <= 0 || oy <= 0) continue; hit = true;
-        if (ox < oy) { const s = (dx >= 0 ? 1 : -1) * (ox / 2 + .5); a.x -= s; b.x += s; } else { const s = (dy >= 0 ? 1 : -1) * (oy / 2 + .5); a.y -= s; b.y += s; }
+    const pos = new Map(); if (!nodes.length) return pos;
+    let cursor = 0;
+    groupsOf(nodes, o).forEach(([, g]) => {
+      const seen = new Set(), P = g.map((n, i) => { // tables without a position (or stacked on the same spot) get a deterministic place on a spiral
+        let x = n.x, y = n.y; const k = x == null || y == null ? '' : Math.round(x) + ',' + Math.round(y);
+        if (k === '' || seen.has(k)) { const a = i * 2.4, r = 40 * Math.sqrt(i + 1); x = (x ?? 0) + Math.cos(a) * r; y = (y ?? 0) + Math.sin(a) * r; }
+        seen.add(Math.round(x) + ',' + Math.round(y)); return {id: n.id, x, y, w: n.w, h: n.h};
+      });
+      for (let it = 0; it < 4000; it++) {
+        let hit = false;
+        for (let i = 0; i < P.length; i++) for (let j = i + 1; j < P.length; j++) {
+          const a = P[i], b = P[j], dx = b.x - a.x, dy = b.y - a.y;
+          const ox = (a.w + b.w) / 2 + o.gap - Math.abs(dx), oy = (a.h + b.h) / 2 + o.gap - Math.abs(dy);
+          if (ox <= 0 || oy <= 0) continue; hit = true;
+          if (ox < oy) { const s = (dx >= 0 ? 1 : -1) * (ox / 2 + .5); a.x -= s; b.x += s; } else { const s = (dy >= 0 ? 1 : -1) * (oy / 2 + .5); a.y -= s; b.y += s; }
+        }
+        if (!hit) break;
       }
-      if (!hit) break;
-    }
+      const x0 = Math.min(...P.map(p => p.x - p.w / 2)), x1 = Math.max(...P.map(p => p.x + p.w / 2)), y0 = Math.min(...P.map(p => p.y - p.h / 2)), y1 = Math.max(...P.map(p => p.y + p.h / 2));
+      P.forEach(p => pos.set(p.id, {x: p.x - x0 + cursor, y: p.y - (y0 + y1) / 2, w: p.w, h: p.h}));
+      cursor += x1 - x0 + o.gap * 3;
+    });
     return center(pos);
   }
 
@@ -106,16 +125,17 @@
     return {parents, kids, depth};
   }
 
-  /** Layers: one row per level of the foreign-key hierarchy (parents above children); in a row, near their parents. */
+  /** Layers: one row per level of the foreign-key hierarchy (parents above children); in a row, tags stay together, then near their parents. */
   function layers(nodes, edges, o) {
-    const pos = new Map(), {parents, depth} = hierarchy(nodes, edges), rows = [];
+    const pos = new Map(), {parents, depth} = hierarchy(nodes, edges), rows = [], rank = new Map();
+    groupsOf(nodes, o).forEach(([, g], i) => g.forEach(n => rank.set(n.id, i))); // in a row, tables of one tag stay together
     nodes.forEach(n => (rows[depth.get(n.id)] ||= []).push(n));
     const xs = new Map();
     let y = 0;
     rows.forEach(row => {
       row = row || [];
       const bary = n => { const p = parents.get(n.id).map(i => xs.get(i)).filter(v => v != null); return p.length ? p.reduce((s, v) => s + v, 0) / p.length : null; };
-      row.sort((a, b) => (bary(a) ?? 1e9) - (bary(b) ?? 1e9) || byName(a, b));
+      row.sort((a, b) => rank.get(a.id) - rank.get(b.id) || (bary(a) ?? 1e9) - (bary(b) ?? 1e9) || byName(a, b));
       const h = Math.max(0, ...row.map(n => n.h));
       // wrap very wide rows into sub-rows so the result stays on screen
       const limit = Math.max(1600, Math.sqrt(nodes.length) * 420), lines = [[]]; let cur = 0;
@@ -153,12 +173,7 @@
 
   /** By tag: one compact block per tag (a table in several tags sits in the first one), blocks side by side. */
   function byTag(nodes, edges, o) {
-    const pos = new Map(), order = o.tagOrder || [], groups = new Map(), loose = [];
-    tagSorted(nodes, order).forEach(n => {
-      const t = (n.tags || []).filter(t => order.includes(t)).sort((a, b) => order.indexOf(a) - order.indexOf(b))[0];
-      if (t == null) loose.push(n); else (groups.get(t) || groups.set(t, []).get(t)).push(n);
-    });
-    const blocks = [...groups.values()]; if (loose.length) blocks.push(loose);
+    const pos = new Map(), blocks = groupsOf(nodes, o).map(g => g[1]);
     const wrap = Math.max(2, Math.ceil(Math.sqrt(blocks.length * 1.6))), gap = o.gap * 3, rowsOut = [];
     blocks.forEach((b, i) => (rowsOut[Math.floor(i / wrap)] ||= []).push(b));
     let y = 0;
@@ -181,10 +196,10 @@
   }
 
   const KINDS = {
-    columns: {label: 'Columns', hint: 'Tables in columns, top to bottom, tags kept together.', run: columns},
-    spread: {label: 'Spread', hint: 'Keeps the present arrangement, but pushes tables apart until none touch.', run: spread},
-    grid: {label: 'Compact grid', hint: 'Equal cells in rows, sorted by tag and name. The smallest footprint.', run: grid},
-    layers: {label: 'Layers (parents above)', hint: 'One row per foreign-key level: parents on top, children below.', run: layers},
+    columns: {label: 'Columns', hint: 'Tables in columns, top to bottom. Each column holds one tag only.', run: columns},
+    spread: {label: 'Spread', hint: 'Each tag gets its own strip; tables inside keep their place but are pushed apart until none touch.', run: spread},
+    grid: {label: 'Compact grid', hint: 'Equal cells in rows; each tag fills its own rows. The smallest footprint.', run: grid},
+    layers: {label: 'Layers (parents above)', hint: 'One row per foreign-key level: parents on top, children below, tags kept together in a row.', run: layers},
     family: {label: 'Family tree (min. distance)', hint: 'Each child directly below its parent at the minimum distance.', run: family},
     bytag: {label: 'Blocks by tag', hint: 'One compact block per tag, side by side.', run: byTag},
   };
@@ -192,7 +207,7 @@
   /** Arrange `nodes` with the wizard `kind`. Returns a Map id -> {x, y}. */
   function arrange(kind, nodes, edges = [], opts = {}) {
     const k = KINDS[kind]; if (!k) throw new Error('Unknown arrangement: ' + kind);
-    const o = {tagOrder: [], gap: GAP, minDist: MIN_DIST, ...opts};
+    const o = {tagOrder: [], focusTags: [], gap: GAP, minDist: MIN_DIST, ...opts};
     return k.run(nodes.map(n => ({...n, w: n.w || 90, h: n.h || 40})), edges, o);
   }
 

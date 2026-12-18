@@ -450,7 +450,7 @@ function modeler() { return {
     if (!this.canEdit) return this.flash('Your access is read only, so the layout cannot be changed.', true);
     const view = G.nodes.filter(n => G.isVis(n)); if (!view.length) return this.flash('There are no tables in this view to arrange.', true);
     const pos = Arrange.arrange(kind, view.map(n => ({id: n.id, name: n.name, w: n.w, h: n.h, x: n.x, y: n.y, tags: n.tags})),
-      G.edges.map(e => ({parent: e.parent, child: e.child, m2m: e.m2m})), {tagOrder: this.s.tags.map(t => t.id)});
+      G.edges.map(e => ({parent: e.parent, child: e.child, m2m: e.m2m})), {tagOrder: this.s.tags.map(t => t.id), focusTags: [...G.filter]});
     this.arrUndo = this.snapshotPos(view);
     view.forEach(n => { const p = pos.get(n.id); n.x = p.x; n.y = p.y; });
     this.persistPos(view); G.dirty = true; G.fit(); this.redraw(); // fit: the arranged view is centred and face-on, never on edge

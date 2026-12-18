@@ -26,12 +26,42 @@ for (const kind of Object.keys(KINDS)) {
   });
 }
 
-test('columns: tables are aligned in columns and tags stay together', () => {
+const tagOf = n => n.tags[0];
+// tags in a few contiguous runs along an axis: returns true when every tag occupies one interval that no other tag enters
+const separate = (pos, axis, list = nodes) => {
+  const iv = new Map(); list.forEach(n => { const p = pos.get(n.id), lo = p[axis] - (axis === 'x' ? n.w : n.h) / 2, hi = p[axis] + (axis === 'x' ? n.w : n.h) / 2, t = tagOf(n), c = iv.get(t) || [1e9, -1e9]; iv.set(t, [Math.min(c[0], lo), Math.max(c[1], hi)]); });
+  const v = [...iv.values()]; return v.every((a, i) => v.every((b, j) => i === j || a[1] <= b[0] + 1e-6 || b[1] <= a[0] + 1e-6));
+};
+
+test('columns: every column holds a single tag, and a tag fills its own columns', () => {
   const pos = arrange('columns', nodes, edges, opts), col = new Map();
-  nodes.forEach(n => { const x = Math.round(pos.get(n.id).x - n.w / 2); (col.get(x) || col.set(x, []).get(x)).push(n.id); });
-  assert.ok(col.size > 1 && col.size < nodes.length); // several tables share a left edge
-  const order = [...nodes].sort((a, b) => pos.get(a.id).x - pos.get(b.id).x || pos.get(a.id).y - pos.get(b.id).y).map(n => n.tags[0]);
-  assert.deepEqual(order, [...order].sort((a, b) => a - b)); // tag 10 first, then 20
+  nodes.forEach(n => { const x = Math.round(pos.get(n.id).x - n.w / 2); (col.get(x) || col.set(x, new Set()).get(x)).add(n.tags[0]); });
+  assert.ok(col.size > 1 && col.size < nodes.length);
+  col.forEach((tags, x) => assert.equal(tags.size, 1, `column at ${x} mixes tags ${[...tags]}`));
+  assert.ok(separate(pos, 'x'));
+  // a big tag continues in more columns, still pure
+  const big = Array.from({length: 40}, (_, i) => ({id: i + 1, name: 'b' + String(i).padStart(2, '0'), w: 120, h: 60, tags: [i < 30 ? 1 : 2], x: 0, y: 0}));
+  const bp = arrange('columns', big, [], {tagOrder: [1, 2]}), cols = new Map();
+  big.forEach(n => { const x = Math.round(bp.get(n.id).x); (cols.get(x) || cols.set(x, new Set()).get(x)).add(n.tags[0]); });
+  assert.ok(cols.size > 2); cols.forEach(t => assert.equal(t.size, 1));
+});
+
+test('spread: every tag keeps its own strip (columns of the plane); tables inside a strip are not forced into columns', () => {
+  const scattered = nodes.map((n, i) => ({...n, x: (i * 137) % 600, y: (i * 251) % 500}));
+  const pos = arrange('spread', scattered, edges, opts);
+  assert.ok(separate(pos, 'x', scattered), 'tags occupy separate x ranges');
+  const tag10 = nodes.filter(n => n.tags[0] === 10), lefts = new Set(tag10.map(n => Math.round(pos.get(n.id).x - n.w / 2)));
+  assert.ok(lefts.size > 1, 'not a single column');
+});
+
+test('grid: each tag fills its own rows', () => {
+  assert.ok(separate(arrange('grid', nodes, edges, opts), 'y'));
+});
+
+test('tags stay together when the view shows only some of them (focusTags)', () => {
+  const pos = arrange('columns', nodes, edges, {tagOrder: [10, 20], focusTags: [20]}); // table 7 has tags 10 and 20: filed under 20 here
+  const col = new Map(); nodes.forEach(n => { const t = n.id === 7 ? 20 : n.tags[0], x = Math.round(pos.get(n.id).x - n.w / 2); (col.get(x) || col.set(x, new Set()).get(x)).add(t); });
+  col.forEach(t => assert.equal(t.size, 1));
 });
 
 test('spread: keeps the order of tables when they already have room, and separates stacked ones', () => {
@@ -43,9 +73,11 @@ test('spread: keeps the order of tables when they already have room, and separat
   assert.deepEqual(overlaps(unplaced, arrange('spread', unplaced, [], opts), 0), []);
 });
 
-test('layers: parents are above children', () => {
+test('layers: parents are above children, and inside a row each tag is one run', () => {
   const pos = arrange('layers', nodes, edges, opts);
   [[1, 2], [1, 3], [2, 4], [3, 4], [4, 5], [6, 7], [7, 8], [8, 9], [7, 10]].forEach(([p, c]) => assert.ok(pos.get(p).y < pos.get(c).y, `${p} above ${c}`));
+  const rows = new Map(); nodes.forEach(n => { const y = Math.round(pos.get(n.id).y); (rows.get(y) || rows.set(y, []).get(y)).push(n); });
+  rows.forEach(r => { const seq = r.sort((a, b) => pos.get(a.id).x - pos.get(b.id).x).map(tagOf), runs = seq.filter((t, i) => i === 0 || t !== seq[i - 1]); assert.equal(new Set(runs).size, runs.length, 'tag split in a row: ' + seq); });
 });
 
 test('family: a child is never closer than the minimum distance below its parent, and parents are centred over children', () => {
