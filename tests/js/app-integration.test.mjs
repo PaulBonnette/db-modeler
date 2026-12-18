@@ -87,7 +87,7 @@ test('< and > move the selected tag along Z in steps of 50, only with a tag sele
     var moved = [], status = [];
     G = new Graph(el, el, {select() {}, moved() {}, movedMany: n => moved.push(n.length), status: t => status.push(t)}); G.setData(nodes, [], tags); G.setView('3d', [], null); G.fit(); G.draw();
     var m = modeler(); Object.assign(m, {graphOpen: true});
-    var key = k => m.zKey({key: k, preventDefault() {}, target: {tagName: 'DIV'}});`);
+    var key = (k, ctrl) => m.zKey({key: k, ctrlKey: !!ctrl, preventDefault() {}, target: {tagName: 'DIV'}});`);
   run(`G.curTag = 1; key('>')`); assert.match(run('status.at(-1)'), /3D layout/, 'classic tag layers: asked to arrange first');
   run(`G.nodes.forEach(n => n.z = n.tags[0] === 1 ? -200 : 200); G.dirty = true; G.fit(); G.draw(); G.curTag = null; key('>')`);
   assert.match(run('status.at(-1)'), /Select a tag/); assert.equal(run('G.nodes.every(n => Math.abs(n.z) === 200)'), true);
@@ -95,5 +95,11 @@ test('< and > move the selected tag along Z in steps of 50, only with a tag sele
   assert.equal(run(`G.nodes.filter(n => n.tags[0] === 1).every(n => n.z === -150)`), true, 'tag 1 moved +50 net');
   assert.equal(run(`G.nodes.filter(n => n.tags[0] === 2).every(n => n.z === 200)`), true, 'other tag untouched');
   assert.equal(run('moved.length'), 3, 'each press saves the moved tables'); assert.equal(run('moved[0]'), 4);
-  run(`key('x'); m.graphOpen = false; key('>')`); assert.equal(run('moved.length'), 3, 'other keys, or a closed graph, do nothing');
+  const y0 = run('G.nodes.filter(n => n.tags[0] === 1).map(n => n.y)');
+  run(`key('<', true); key('<', true); key('>', true); key('>', true); key('>', true)`); // Ctrl: up, up, down, down, down = 50 down
+  assert.deepEqual(run('G.nodes.filter(n => n.tags[0] === 1).map(n => n.y)'), y0.map(y => y + 50), 'Ctrl + < > moves the tag up and down');
+  assert.equal(run(`G.nodes.filter(n => n.tags[0] === 1).every(n => n.z === -150)`), true, 'depth unchanged by Y moves');
+  assert.equal(run(`G.nodes.filter(n => n.tags[0] === 2).map(n => n.y).join() === ${JSON.stringify(run('G.nodes.filter(n => n.tags[0] === 2).map(n => n.y)').join())}`), true);
+  assert.equal(run('moved.length'), 8);
+  run(`key('x'); m.graphOpen = false; key('>')`); assert.equal(run('moved.length'), 8, 'other keys, or a closed graph, do nothing');
 });
