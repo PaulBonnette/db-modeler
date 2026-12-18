@@ -4,6 +4,7 @@
 
 - **Tags, tables, fields**, indexes, constraints, default records and relationships, with AI instructions per table and field
 - **Normalized view** and a full-screen **2D / 3D view** (tags are the third dimension), with table search
+- **Arrange wizards** in the full-screen view (Columns, Spread, Compact grid, Layers, Family tree with a minimum parent-child distance, Blocks by tag): no overlaps, fitted to the screen, one step back with *Undo arrange*
 - **Scenarios** whose steps highlight the tables they use and become test specs
 - **AI instructions** export (markdown)
 - **Save to file / Load from file** for one database or all of them (loading adds new ones, never overwrites)
@@ -44,7 +45,7 @@ The page frames the tool, so the panel must use the same auth guard as the `web`
 
 ## Tests
 
-`composer install && vendor/bin/phpunit`
+`composer install && vendor/bin/phpunit`, and the layout code: `node --test tests/js`
 
 ## License
 

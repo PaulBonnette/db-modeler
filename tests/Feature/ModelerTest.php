@@ -189,4 +189,13 @@ class ModelerTest extends TestCase
         $full = $this->api('GET', "projects/{$this->p}/instructions")->json('markdown');
         $this->assertStringContainsString('Default records', $full);
     }
+
+    public function test_the_arrangement_script_is_served_and_the_page_loads_it_before_the_app(): void
+    {
+        $url = route('db-modeler.asset', 'arrange.js');
+        $this->get($url)->assertOk();
+        $this->assertStringContainsString('Arrange', file_get_contents(__DIR__.'/../../resources/dist/arrange.js'));
+        $html = file_get_contents(__DIR__.'/../../resources/views/app.blade.php');
+        $this->assertLessThan(strpos($html, "'app.js'"), strpos($html, "'arrange.js'"));
+    }
 }

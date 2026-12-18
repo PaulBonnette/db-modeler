@@ -14,7 +14,7 @@ Route::prefix(config('db-modeler.prefix'))
     ->group(function () {
         Route::get('/', [PageController::class, 'index'])->name('index');
         Route::get('assets/{file}', [PageController::class, 'asset'])
-            ->where('file', 'alpine\.min\.js|app\.js|app\.css')->name('asset');
+            ->where('file', 'alpine\.min\.js|app\.js|arrange\.js|app\.css')->name('asset');
 
         Route::prefix('api')->middleware(\DbModeler\Http\Middleware\CheckAccess::class)->group(function () {
             Route::get('keymap', [KeymapController::class, 'show']);

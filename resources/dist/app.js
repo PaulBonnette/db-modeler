@@ -170,7 +170,7 @@ function modeler() { return {
   ai: '', aiSchema: true, aiTests: true, aiTags: [],
   graphOpen: false, ptag: null, gstatus: '', gtagName: '', psel: null, ptab: 'info', ptable: null, pparents: [], pchildren: [], sedge: '', gcontrol: localStorage.getItem('dbm.control2') || 'mouse', gsens: +(localStorage.getItem('dbm.sens') || 1), ginvert: localStorage.getItem('dbm.invert') === '1',
   km: mergeKeymap(null), kmOpen: false, kmTab: 'keyboard', padInfo: '', kmDirty: false, kmLoaded: false, capture: null, // key map
-  schemes: Object.entries(CONTROL_SCHEMES).map(([id, c]) => ({id, label: c.label})), gmode: '3d', g2d: false, g2dSaved: [], gnorm: false, gcols: true, gtags: [], gscen: 0, gstep: -1, ginfo: '',
+  schemes: Object.entries(CONTROL_SCHEMES).map(([id, c]) => ({id, label: c.label})), gmode: '3d', garr: '', arrUndo: null, g2d: false, g2dSaved: [], gnorm: false, gcols: true, gtags: [], gscen: 0, gstep: -1, ginfo: '',
 
   /* ---------- plumbing ---------- */
   get canEdit() { return (this.s?.access ?? 'edit') === 'edit'; },
@@ -441,7 +441,26 @@ function modeler() { return {
     }).filter(Boolean);
     if (rows.length) this.call('POST', this.p('/positions'), {positions: rows}).catch(() => {});
   },
-  relayout() { this.persistPos(G.layout(true)); this.redraw(); },
+  relayout() { this.arrUndo = this.snapshotPos(G.nodes); this.persistPos(G.layout(true)); this.redraw(); },
+  /** Arrangement wizards (see arrange.js): they work on the tables of the current view and never leave two touching. */
+  arrangeKinds() { return Object.entries(Arrange.KINDS); },
+  snapshotPos(nodes) { return nodes.map(n => ({id: n.id, x: n.x, y: n.y})); },
+  arrange(kind) {
+    if (!kind || !G) return;
+    if (!this.canEdit) return this.flash('Your access is read only, so the layout cannot be changed.', true);
+    const view = G.nodes.filter(n => G.isVis(n)); if (!view.length) return this.flash('There are no tables in this view to arrange.', true);
+    const pos = Arrange.arrange(kind, view.map(n => ({id: n.id, name: n.name, w: n.w, h: n.h, x: n.x, y: n.y, tags: n.tags})),
+      G.edges.map(e => ({parent: e.parent, child: e.child, m2m: e.m2m})), {tagOrder: this.s.tags.map(t => t.id)});
+    this.arrUndo = this.snapshotPos(view);
+    view.forEach(n => { const p = pos.get(n.id); n.x = p.x; n.y = p.y; });
+    this.persistPos(view); G.dirty = true; G.fit(); this.redraw(); // fit: the arranged view is centred and face-on, never on edge
+    this.gstatus = `${Arrange.KINDS[kind].label}: ${view.length} tables arranged.`;
+  },
+  undoArrange() {
+    if (!this.arrUndo) return; const rows = this.arrUndo; this.arrUndo = null;
+    rows.forEach(r => { const n = G.byId.get(r.id); if (n) { n.x = r.x; n.y = r.y; } });
+    this.persistPos(rows.map(r => G.byId.get(r.id)).filter(Boolean)); G.dirty = true; G.fit(); this.redraw(); this.gstatus = 'Arrangement undone.';
+  },
   /* ---------- key map ---------- */
   kmGroups() { const out = []; ACTIONS.forEach(a => { let g = out.find(x => x.name === a.group); if (!g) out.push(g = {name: a.group, actions: []}); g.actions.push(a); }); return out; },
   inputLabel(sch, spec) { return inputLabel(sch, spec); },
@@ -714,7 +733,7 @@ class Graph {
   resetSession() { this.stopGlide(); this.sel = this.selEdge = this.curTag = null; this.dirty = true; this.fit(); this.changed(); }
   fit() {
     if (this.dirty) this.build();
-    const c = this.cam; Object.assign(c, this.mode === '3d' ? {yaw: YAW0, pitch: PITCH, zoom: 1, px: 0, py: 0} : {zoom: 1, px: 0, py: 0});
+    const c = this.cam; Object.assign(c, this.mode === '3d' ? {yaw: this.layers.length > 1 ? YAW0 : 0, pitch: PITCH, zoom: 1, px: 0, py: 0} : {zoom: 1, px: 0, py: 0});
     this.fitted = true;
     if (!this.inst.length || !this.W || !this.H) return;
     let mx = 1, my = 1; // everything scales with zoom, so measure at zoom 1 and divide

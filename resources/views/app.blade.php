@@ -8,6 +8,7 @@
 <title>DB Modeler</title>
 <link rel="stylesheet" href="{{ route('db-modeler.asset', 'app.css') }}">
 <script>window.DBM = { base: @json($base) + '/api', home: @json(url('/')) };</script>
+<script src="{{ route('db-modeler.asset', 'arrange.js') }}"></script>
 <script src="{{ route('db-modeler.asset', 'app.js') }}"></script>
 <script defer src="{{ route('db-modeler.asset', 'alpine.min.js') }}"></script>
 </head>
@@ -409,6 +410,10 @@
       <button x-show="gmode==='3d'" @click="gaction('reset')">Reset view</button>
       <button :class="{on: kmOpen}" @click="kmOpen=!kmOpen; if(!kmOpen) stopCapture()">Key map<span x-show="kmDirty"> •</span></button>
       <button @click="relayout()">Re-layout</button>
+      <select x-model="garr" @change="arrange(garr); garr=''" title="Arrange the tables of this view (all tags, or the one tag) so none overlap. One step back is kept." aria-label="Arrange tables">
+        <option value="">Arrange…</option>
+        <template x-for="[id, k] in arrangeKinds()" :key="id"><option :value="id" :title="k.hint" x-text="k.label"></option></template></select>
+      <button x-show="arrUndo" @click="undoArrange()" title="Put the tables back where they were before the last arrangement">Undo arrange</button>
       <button @click="toggleFull()">Full screen</button>
       <button class="danger" @click="closeGraph()">Close</button>
     </div>

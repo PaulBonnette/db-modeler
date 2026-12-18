@@ -1,0 +1,60 @@
+// Loads the real app.js with a stubbed browser and drives the real modeler().arrange() / undoArrange() on the real Graph.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import vm from 'node:vm';
+import fs from 'node:fs';
+import {createRequire} from 'node:module';
+const Arrange = createRequire(import.meta.url)('../../resources/dist/arrange.js');
+const src = fs.readFileSync(new URL('../../resources/dist/app.js', import.meta.url), 'utf8');
+
+function boot() {
+  const noop = () => {};
+  const ctx = new Proxy({}, {get: (t, k) => k === 'measureText' ? s => ({width: String(s).length * 7}) : noop, set: () => true});
+  const el = {getContext: () => ctx, getBoundingClientRect: () => ({width: 1200, height: 700, left: 0, top: 0}), addEventListener: noop, style: {}};
+  const win = {addEventListener: noop, devicePixelRatio: 1, DBM: {base: '', home: ''}, Arrange, requestAnimationFrame: noop, cancelAnimationFrame: noop,
+    localStorage: {getItem: () => null, setItem: noop}, navigator: {}, ResizeObserver: class { observe() {} }, document: {addEventListener: noop, createElement: () => el}};
+  win.window = win; const sb = vm.createContext(win);
+  vm.runInContext(src, sb);
+  sb.el = el;
+  return {run: code => vm.runInContext(code, sb), sb};
+}
+
+test('arrange in the real app: all tags, then one tag; no overlap, centred, face-on, one step undo', () => {
+  const {run, sb} = boot();
+  run(`
+    var tags = [{id: 1, color: '#f00'}, {id: 2, color: '#0f0'}, {id: 3, color: '#00f'}];
+    var nodes = Array.from({length: 30}, (_, i) => ({id: i + 1, name: 'table_' + i, tags: [1 + (i % 3)], cols: Array.from({length: i % 6}, (_, c) => ({name: 'col' + c, key: ''})), x: 0, y: 0}));
+    G = new Graph(el, el, {});
+    G.setData(nodes, [{a: 1, b: 4, parent: 1, child: 4, m2m: false}, {a: 4, b: 7, parent: 4, child: 7, m2m: false}], tags);
+    var m = modeler(); var saved = [];
+    Object.assign(m, {s: {tags, access: 'edit'}, flash() {}, gtags: [], persistPos: n => saved.push(n.map(x => ({id: x.id, x: x.x, y: x.y}))),
+      redraw() { G.setView('3d', m.gtags, null); if (G.fitted) G.fit(); }});
+    m.redraw();
+  `);
+  const overlapsIn = () => run(`(() => { const vis = G.nodes.filter(n => G.isVis(n)); return Arrange.overlaps(vis, new Map(vis.map(n => [n.id, {x: n.x, y: n.y}])), 0).length; })()`);
+  assert.ok(overlapsIn() > 0, 'starts stacked');
+  for (const kind of Object.keys(Arrange.KINDS)) {
+    run(`m.arrange('${kind}')`);
+    assert.equal(overlapsIn(), 0, kind + ' (all tags)');
+    assert.equal(run('G.layers.length'), 3);
+    assert.equal(run('G.cam.yaw'), run('YAW0'), 'several layers: seen from the side as designed');
+    assert.ok(run('m.arrUndo') !== null);
+  }
+  // one tag: the plane must be face-on, not on edge, and fitted
+  run(`m.gtags = [2]; m.redraw(); m.arrange('columns');`);
+  assert.equal(run('G.layers.length'), 1);
+  assert.equal(run('G.cam.yaw'), 0, 'a single-tag plane faces the viewer');
+  assert.equal(run('G.nodes.filter(n => G.isVis(n)).length'), 10);
+  assert.equal(overlapsIn(), 0);
+  // tables of tag 2 are all on screen, inside the canvas
+  const onScreen = run(`G.refresh(), G.inst.every(i => i.p.x - i.n.w * i.p.s / 2 >= 0 && i.p.x + i.n.w * i.p.s / 2 <= G.W && i.p.y - i.n.h * i.p.s / 2 >= 0 && i.p.y + i.n.h * i.p.s / 2 <= G.H)`);
+  assert.ok(onScreen, 'every table is visible after arranging');
+  // undo restores the positions before the last arrangement
+  const before = run(`JSON.stringify(m.arrUndo)`); run('m.undoArrange()');
+  assert.equal(run('m.arrUndo'), null);
+  assert.equal(JSON.stringify(run('G.nodes.filter(n => G.isVis(n)).map(n => ({id: n.id, x: n.x, y: n.y}))')), JSON.stringify(JSON.parse(before)));
+  // read only profiles cannot arrange
+  run(`m.s.access = 'read_only'; var snap = JSON.stringify(G.nodes.map(n => [n.x, n.y])); m.arrange('grid');`);
+  assert.equal(run(`JSON.stringify(G.nodes.map(n => [n.x, n.y])) === snap`), true);
+  void sb;
+});
