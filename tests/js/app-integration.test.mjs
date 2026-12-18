@@ -31,13 +31,19 @@ test('arrange in the real app: all tags, then one tag; no overlap, centred, face
       redraw() { G.setView('3d', m.gtags, null); if (G.fitted) G.fit(); }});
     m.redraw();
   `);
-  const overlapsIn = () => run(`(() => { const vis = G.nodes.filter(n => G.isVis(n)); return Arrange.overlaps(vis, new Map(vis.map(n => [n.id, {x: n.x, y: n.y}])), 0).length; })()`);
+  const overlapsIn = () => run(`(() => { const vis = G.nodes.filter(n => G.isVis(n)); return Arrange.overlaps(vis, new Map(vis.map(n => [n.id, n.z == null ? {x: n.x, y: n.y} : {x: n.x, y: n.y, z: n.z}])), 0).length; })()`);
   assert.ok(overlapsIn() > 0, 'starts stacked');
   for (const kind of Object.keys(Arrange.KINDS)) {
     run(`m.arrange('${kind}')`);
     assert.equal(overlapsIn(), 0, kind + ' (all tags)');
-    assert.equal(run('G.layers.length'), 3);
-    assert.equal(run('G.cam.yaw'), run('YAW0'), 'several layers: seen from the side as designed');
+    if (Arrange.KINDS[kind].dim) { // a 3D arrangement: every table once, at its own depth, no tag planes, seen at an angle so the depth shows
+      assert.equal(run('G.volume'), true, kind); assert.equal(run('G.layers.length'), 0); assert.equal(run('G.inst.length'), 30);
+      assert.equal(run('G.cam.yaw'), run('VOLYAW')); assert.ok(run('G.nodes.every(n => n.z != null)'));
+    } else {
+      assert.equal(run('G.volume'), false, kind); assert.equal(run('G.layers.length'), 3);
+      assert.equal(run('G.cam.yaw'), run('YAW0'), 'several layers: seen from the side as designed');
+      assert.ok(run('G.nodes.every(n => n.z == null)'), '2D arrangements clear the depth');
+    }
     assert.ok(run('m.arrUndo') !== null);
   }
   // one tag: the plane must be face-on, not on edge, and fitted
@@ -52,7 +58,7 @@ test('arrange in the real app: all tags, then one tag; no overlap, centred, face
   // undo restores the positions before the last arrangement
   const before = run(`JSON.stringify(m.arrUndo)`); run('m.undoArrange()');
   assert.equal(run('m.arrUndo'), null);
-  assert.equal(JSON.stringify(run('G.nodes.filter(n => G.isVis(n)).map(n => ({id: n.id, x: n.x, y: n.y}))')), JSON.stringify(JSON.parse(before)));
+  assert.equal(JSON.stringify(run('G.nodes.filter(n => G.isVis(n)).map(n => ({id: n.id, x: n.x, y: n.y, z: n.z ?? null}))')), JSON.stringify(JSON.parse(before)));
   // read only profiles cannot arrange
   run(`m.s.access = 'read_only'; var snap = JSON.stringify(G.nodes.map(n => [n.x, n.y])); m.arrange('grid');`);
   assert.equal(run(`JSON.stringify(G.nodes.map(n => [n.x, n.y])) === snap`), true);

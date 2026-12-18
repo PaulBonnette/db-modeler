@@ -131,4 +131,46 @@ test('columns and spread: parents above children in the small schema, and tags s
   }
 });
 
+const kinds3 = Object.keys(KINDS).filter(k => KINDS[k].dim), kinds2 = Object.keys(KINDS).filter(k => !KINDS[k].dim);
+test('2D kinds return no z, 3D kinds always do', () => {
+  kinds2.forEach(k => arrange(k, nodes, edges, opts).forEach(p => assert.equal(p.z, undefined, k)));
+  kinds3.forEach(k => { assert.equal(kinds2.includes(k.replace('3d', '')), true, k + ' has a 2D counterpart'); arrange(k, nodes, edges, opts).forEach(p => assert.equal(typeof p.z, 'number', k)); });
+  assert.equal(kinds3.length, kinds2.length);
+});
+
+test('3D: tags along X (columns, layers, grid), depth used so the footprint is smaller than the flat version', () => {
+  let s = 5; const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
+  const big = Array.from({length: 80}, (_, i) => ({id: i + 1, name: 'n' + String(i).padStart(2, '0'), w: 120 + rnd() * 60, h: 60 + rnd() * 80, tags: [1 + (i % 8)], x: 0, y: 0}));
+  const be = Array.from({length: 70}, (_, i) => ({parent: i + 1, child: i + 2 + Math.floor(rnd() * 9)})).filter(e => e.child <= 80);
+  const area = (pos, list) => { const x = list.map(n => pos.get(n.id).x), y = list.map(n => pos.get(n.id).y); return (Math.max(...x) - Math.min(...x)) * (Math.max(...y) - Math.min(...y)); };
+  const o = {tagOrder: [1, 2, 3, 4, 5, 6, 7, 8]};
+  for (const k of ['columns', 'layers', 'grid', 'bytag']) {
+    const flat = arrange(k, big, be, o), deep = arrange(k + '3d', big, be, o);
+    if (k !== 'bytag') assert.ok(area(deep, big) < area(flat, big), `${k}3d needs less width x height than ${k}: ${area(deep, big)} vs ${area(flat, big)}`);
+    assert.ok(new Set(big.map(n => deep.get(n.id).z)).size > 1, k + '3d uses depth');
+    assert.deepEqual(overlaps(big, deep, 0), []);
+  }
+  for (const k of ['columns3d', 'layers3d', 'grid3d']) assert.ok(separate(arrange(k, big, be, o), 'x', big.map(n => ({...n, tags: n.tags}))), k + ': a tag is one X range');
+});
+
+test('layers3d: a level is one Y, the tables of a tag on a level are one behind the other', () => {
+  const pos = arrange('layers3d', nodes, edges, opts);
+  // tables 1 and 6 are both roots of different tags... 2 and 3 are both children of 1 in tag 10: same x and y, different z
+  assert.equal(pos.get(2).x, pos.get(3).x); assert.equal(pos.get(2).y, pos.get(3).y); assert.notEqual(pos.get(2).z, pos.get(3).z);
+});
+
+test('family3d: siblings fan out in depth, not sideways', () => {
+  const pos = arrange('family3d', nodes, edges, {...opts, minDist: 90});
+  assert.equal(pos.get(8).x, pos.get(10).x); assert.equal(pos.get(8).y, pos.get(10).y); assert.notEqual(pos.get(8).z, pos.get(10).z);
+});
+
+test('spread3d: tables that already have room keep their place; stacked ones move back in depth', () => {
+  const placed = nodes.slice(0, 3).map((n, i) => ({...n, x: i * 1000, y: 0}));
+  const pos = arrange('spread3d', placed, [], opts);
+  assert.equal(new Set([...pos.values()].map(p => p.z)).size, 1);
+  const stacked = arrange('spread3d', nodes.map(n => ({...n, x: 0, y: 0})), [], opts);
+  assert.ok(new Set([...stacked.values()].map(p => p.z)).size > 1);
+  assert.deepEqual(overlaps(nodes, stacked, 0), []);
+});
+
 test('unknown arrangement is an error', () => assert.throws(() => arrange('nope', nodes, edges), /Unknown arrangement/));

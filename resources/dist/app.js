@@ -422,11 +422,11 @@ function modeler() { return {
     if (this.gnorm) {
       const n = await this.call('GET', this.p('/normalized' + (this.gcols ? '?all=1' : '')));
       nodes = n.tables.map(t => ({id: t.id, name: t.name, tags: t.tag_ids, junction: !!t.virtual, rel: t.relationship_id,
-        cols: this.gcols ? t.columns.map(c => ({name: c.name, key: c.key})) : [], x: pos(t.id)?.pos_x ?? null, y: pos(t.id)?.pos_y ?? null}));
+        cols: this.gcols ? t.columns.map(c => ({name: c.name, key: c.key})) : [], x: pos(t.id)?.pos_x ?? null, y: pos(t.id)?.pos_y ?? null, z: pos(t.id)?.pos_z ?? null}));
       edges = n.edges.map(e => ({a: e.from, b: e.to, parent: e.to, child: e.from, m2m: false, arrowB: true, text: `${n.tables.find(t => t.id === e.from)?.name}.${e.column} → ${e.references}`}));
       nodes.filter(x => x.junction).forEach(j => { const r = this.s.relationships.find(r => r.id === j.rel); j.ends = [r.from_table_id, r.to_table_id]; });
     } else {
-      nodes = this.s.tables.map(t => ({id: t.id, name: t.name, tags: t.tag_ids, cols: this.gcols ? this.fieldCols(t) : [], x: t.pos_x ?? null, y: t.pos_y ?? null}));
+      nodes = this.s.tables.map(t => ({id: t.id, name: t.name, tags: t.tag_ids, cols: this.gcols ? this.fieldCols(t) : [], x: t.pos_x ?? null, y: t.pos_y ?? null, z: t.pos_z ?? null}));
       edges = this.s.relationships.map(r => ({a: r.from_table_id, b: r.to_table_id, parent: r.from_table_id, child: r.to_table_id, m2m: r.type === 'many_to_many', arrowB: r.type !== 'one_to_one', arrowA: r.type === 'many_to_many', text: this.relText(r)}));
     }
     G.setData(nodes, edges, this.s.tags);
@@ -437,14 +437,15 @@ function modeler() { return {
     if (!this.canEdit) return; // read-only profiles look at the layout but do not save it
     const rows = nodes.filter(n => typeof n.id === 'number').map(n => {
       const t = this.s.tables.find(t => t.id === n.id); if (!t) return null;
-      t.pos_x = Math.round(n.x); t.pos_y = Math.round(n.y); return {id: t.id, x: t.pos_x, y: t.pos_y};
+      t.pos_x = Math.round(n.x); t.pos_y = Math.round(n.y); t.pos_z = n.z == null ? null : Math.round(n.z); return {id: t.id, x: t.pos_x, y: t.pos_y, z: t.pos_z};
     }).filter(Boolean);
     if (rows.length) this.call('POST', this.p('/positions'), {positions: rows}).catch(() => {});
   },
-  relayout() { this.arrUndo = this.snapshotPos(G.nodes); this.persistPos(G.layout(true)); this.redraw(); },
+  relayout() { this.arrUndo = this.snapshotPos(G.nodes); G.nodes.forEach(n => n.z = null); this.persistPos(G.layout(true)); this.redraw(); },
   /** Arrangement wizards (see arrange.js): they work on the tables of the current view and never leave two touching. */
-  arrangeKinds() { return Object.entries(Arrange.KINDS); },
-  snapshotPos(nodes) { return nodes.map(n => ({id: n.id, x: n.x, y: n.y})); },
+  /** [dim, kinds] for the two groups of the picker. The 2D view only offers the flat ones: depth would stack tables on top of each other there. */
+  arrangeGroups() { const all = Object.entries(Arrange.KINDS), flat = all.filter(([, k]) => !k.dim), deep = all.filter(([, k]) => k.dim); return this.g2d ? [['2D', flat]] : [['2D layouts (flat, on the tag layers)', flat], ['3D layouts (tags along X, depth along Z)', deep]]; },
+  snapshotPos(nodes) { return nodes.map(n => ({id: n.id, x: n.x, y: n.y, z: n.z ?? null})); },
   arrange(kind) {
     if (!kind || !G) return;
     if (!this.canEdit) return this.flash('Your access is read only, so the layout cannot be changed.', true);
@@ -452,13 +453,13 @@ function modeler() { return {
     const pos = Arrange.arrange(kind, view.map(n => ({id: n.id, name: n.name, w: n.w, h: n.h, x: n.x, y: n.y, tags: n.tags})),
       G.edges.map(e => ({parent: e.parent, child: e.child, m2m: e.m2m})), {tagOrder: this.s.tags.map(t => t.id), focusTags: [...G.filter]});
     this.arrUndo = this.snapshotPos(view);
-    view.forEach(n => { const p = pos.get(n.id); n.x = p.x; n.y = p.y; });
+    view.forEach(n => { const p = pos.get(n.id); n.x = p.x; n.y = p.y; n.z = p.z ?? null; });
     this.persistPos(view); G.dirty = true; G.fit(); this.redraw(); // fit: the arranged view is centred and face-on, never on edge
-    this.gstatus = `${Arrange.KINDS[kind].label}: ${view.length} tables arranged.`;
+    this.gstatus = `${Arrange.KINDS[kind].label}${Arrange.KINDS[kind].dim ? ' (3D)' : ''}: ${view.length} tables arranged.`;
   },
   undoArrange() {
     if (!this.arrUndo) return; const rows = this.arrUndo; this.arrUndo = null;
-    rows.forEach(r => { const n = G.byId.get(r.id); if (n) { n.x = r.x; n.y = r.y; } });
+    rows.forEach(r => { const n = G.byId.get(r.id); if (n) { n.x = r.x; n.y = r.y; n.z = r.z ?? null; } });
     this.persistPos(rows.map(r => G.byId.get(r.id)).filter(Boolean)); G.dirty = true; G.fit(); this.redraw(); this.gstatus = 'Arrangement undone.';
   },
   /* ---------- key map ---------- */
@@ -703,6 +704,7 @@ function modeler() { return {
 
 /* ======================= canvas graph ======================= */
 const YAW0 = Math.PI / 2; // default: seen from the side, so the tag layers (planes) are on edge and the middle one is a line
+const VOLYAW = .6;     // 3D arrangements (tables at their own depth) start at an angle, so the depth can be seen
 const PITCH = 0;       // fixed: always look straight at the tables, never down or up
 const GAP = 300;       // distance between tag layers in 3D
 const SEL = '#22d3ee', REL = '#facc15';
@@ -733,7 +735,7 @@ class Graph {
   resetSession() { this.stopGlide(); this.sel = this.selEdge = this.curTag = null; this.dirty = true; this.fit(); this.changed(); }
   fit() {
     if (this.dirty) this.build();
-    const c = this.cam; Object.assign(c, this.mode === '3d' ? {yaw: this.layers.length > 1 ? YAW0 : 0, pitch: PITCH, zoom: 1, px: 0, py: 0} : {zoom: 1, px: 0, py: 0});
+    const c = this.cam; Object.assign(c, this.mode === '3d' ? {yaw: this.volume ? VOLYAW : this.layers.length > 1 ? YAW0 : 0, pitch: PITCH, zoom: 1, px: 0, py: 0} : {zoom: 1, px: 0, py: 0});
     this.fitted = true;
     if (!this.inst.length || !this.W || !this.H) return;
     let mx = 1, my = 1; // everything scales with zoom, so measure at zoom 1 and divide
@@ -858,14 +860,17 @@ class Graph {
   isVis(n) { return !this.filter.length || n.tags.some(t => this.filter.includes(t)); }
   build() {
     const f = this.filter, order = this.tags.map(t => t.id), rank = t => t === 0 ? 1e9 : order.indexOf(t);
-    this.inst = []; const used = new Set();
-    this.nodes.filter(n => this.isVis(n)).forEach(n => {
+    this.inst = []; const used = new Set(); const vis = this.nodes.filter(n => this.isVis(n));
+    // volume: every visible table has its own depth (a 3D arrangement), so each is drawn once, at that depth, instead of once per tag layer
+    this.volume = this.mode === '3d' && vis.length > 0 && vis.every(n => n.z != null);
+    if (this.volume) vis.forEach(n => { const t = n.tags.filter(t => !f.length || f.includes(t)).sort((a, b) => rank(a) - rank(b))[0] ?? 0; this.inst.push({n, tag: t}); });
+    else vis.forEach(n => {
       let ts = n.tags.filter(t => !f.length || f.includes(t)).sort((a, b) => rank(a) - rank(b));
       if (this.mode === '2d' || !ts.length) ts = [ts[0] ?? 0];
       ts.forEach(t => { this.inst.push({n, tag: t}); used.add(t); });
     });
     this.layers = [...used].sort((a, b) => rank(a) - rank(b));
-    this.inst.forEach(i => i.z = this.layerZ(i.tag));
+    this.inst.forEach(i => i.z = this.volume ? i.n.z : this.layerZ(i.tag));
     const lo = (f) => Math.min(...this.inst.map(f)), hi = (f) => Math.max(...this.inst.map(f));
     this.cx = this.inst.length ? (lo(i => i.n.x - i.n.w / 2) + hi(i => i.n.x + i.n.w / 2)) / 2 : 0;
     this.cy = this.inst.length ? (lo(i => i.n.y - i.n.h / 2) + hi(i => i.n.y + i.n.h / 2)) / 2 : 0;

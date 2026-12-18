@@ -70,11 +70,11 @@ class ResourceController extends Controller
     {
         $rows = $request->validate([
             'positions' => 'required|array|max:2000', 'positions.*.id' => 'required|integer',
-            'positions.*.x' => 'required|numeric', 'positions.*.y' => 'required|numeric',
+            'positions.*.x' => 'required|numeric', 'positions.*.y' => 'required|numeric', 'positions.*.z' => 'nullable|numeric',
         ])['positions'];
         DB::transaction(function () use ($project, $rows) {
             foreach ($rows as $r) {
-                DesignTable::inProject($project->id)->whereKey($r['id'])->update(['pos_x' => $r['x'], 'pos_y' => $r['y']]);
+                DesignTable::inProject($project->id)->whereKey($r['id'])->update(['pos_x' => $r['x'], 'pos_y' => $r['y'], 'pos_z' => $r['z'] ?? null]);
             }
         });
 
@@ -195,7 +195,7 @@ class ResourceController extends Controller
                 'name' => [...$ident, Rule::unique('dbm_tables', 'name')->where('project_id', $pid)->ignore($m?->id)],
                 'description' => $text, 'ai_instructions' => $text,
                 'auto_id' => $bool, 'has_timestamps' => $bool, 'soft_deletes' => $bool,
-                'pos_x' => ['nullable', 'numeric'], 'pos_y' => ['nullable', 'numeric'],
+                'pos_x' => ['nullable', 'numeric'], 'pos_y' => ['nullable', 'numeric'], 'pos_z' => ['nullable', 'numeric'],
                 'tag_ids' => ['nullable', 'array'], 'tag_ids.*' => [$tagExists],
             ],
             'fields' => [

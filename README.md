@@ -4,7 +4,7 @@
 
 - **Tags, tables, fields**, indexes, constraints, default records and relationships, with AI instructions per table and field
 - **Normalized view** and a full-screen **2D / 3D view** (tags are the third dimension), with table search
-- **Arrange wizards** in the full-screen view (Columns, Spread, Compact grid, Layers, Family tree with a minimum parent-child distance, Blocks by tag): no overlaps, fitted to the screen, one step back with *Undo arrange*
+- **Arrange wizards** in the full-screen view: six flat layouts (Columns, Spread, Compact grid, Layers, Family tree with a minimum parent-child distance, Blocks by tag) and a 3D counterpart of each (X = tag, Y = parents above children, Z = depth instead of extra columns/rows). No overlaps, parents above children, fitted to the screen, one step back with *Undo arrange*. Needs `php artisan migrate` (new `pos_z` column)
 - **Scenarios** whose steps highlight the tables they use and become test specs
 - **AI instructions** export (markdown)
 - **Save to file / Load from file** for one database or all of them (loading adds new ones, never overwrites)

@@ -412,7 +412,7 @@
       <button @click="relayout()">Re-layout</button>
       <select x-model="garr" @change="arrange(garr); garr=''" title="Arrange the tables of this view (all tags, or the one tag) so none overlap. One step back is kept." aria-label="Arrange tables">
         <option value="">Arrange…</option>
-        <template x-for="[id, k] in arrangeKinds()" :key="id"><option :value="id" :title="k.hint" x-text="k.label"></option></template></select>
+        <template x-for="[g, kinds] in arrangeGroups()" :key="g"><optgroup :label="g"><template x-for="[id, k] in kinds" :key="id"><option :value="id" :title="k.hint" x-text="k.label"></option></template></optgroup></template></select>
       <button x-show="arrUndo" @click="undoArrange()" title="Put the tables back where they were before the last arrangement">Undo arrange</button>
       <button @click="toggleFull()">Full screen</button>
       <button class="danger" @click="closeGraph()">Close</button>

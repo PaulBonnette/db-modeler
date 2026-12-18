@@ -157,6 +157,16 @@ class ModelerTest extends TestCase
         $this->assertEquals(10.4, collect($this->state()['tables'])->firstWhere('id', $a)['pos_x'], 'another project cannot move my tables');
     }
 
+    public function test_3d_depth_is_saved_with_the_position_and_cleared_when_omitted(): void
+    {
+        $a = $this->make('tables', ['name' => 'a']);
+        $this->api('POST', "projects/{$this->p}/positions", ['positions' => [['id' => $a, 'x' => 1, 'y' => 2, 'z' => -220]]])->assertNoContent();
+        $this->assertEquals(-220, collect($this->state()['tables'])->firstWhere('id', $a)['pos_z']);
+        $this->api('POST', "projects/{$this->p}/positions", ['positions' => [['id' => $a, 'x' => 1, 'y' => 2, 'z' => null]]])->assertNoContent();
+        $this->assertNull(collect($this->state()['tables'])->firstWhere('id', $a)['pos_z']);
+        $this->api('POST', "projects/{$this->p}/positions", ['positions' => [['id' => $a, 'x' => 1, 'y' => 2, 'z' => 'deep']]])->assertJsonValidationErrors('positions.0.z');
+    }
+
     public function test_field_attributes_default_records_and_parent_key(): void
     {
         $tag = $this->make('tags', ['name' => 'core']);
