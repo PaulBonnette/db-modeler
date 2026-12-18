@@ -79,7 +79,7 @@ test('the 3D view rotates by dragging (right button, Ctrl, Alt) and by the rotat
   }
 });
 
-test('< and > slide the selected tag sideways (X) and Ctrl + < > move it up and down (Y), in steps of 50, only with a tag selected and a 3D arrangement', () => {
+test('< and > slide the selected tag sideways (X) and [ ] move it up and down (Y), in steps of 50, only with a tag selected and a 3D arrangement', () => {
   const {run} = boot();
   run(`
     var tags = [{id: 1, color: '#f00'}, {id: 2, color: '#0f0'}];
@@ -97,8 +97,10 @@ test('< and > slide the selected tag sideways (X) and Ctrl + < > move it up and 
   assert.deepEqual(run('pick(1, "x")'), x1.map(x => x + 50), '> slides right, < left: net +50 in X');
   assert.deepEqual(run('pick(2, "x")'), x2, 'other tag untouched');
   assert.deepEqual(run('pick(1, "z")'), z, 'depth never changes');
-  run(`key('<', true); key('<', true); key('>', true); key('>', true); key('>', true)`);
-  assert.deepEqual(run('pick(1, "y")'), y1.map(y => y + 50), 'Ctrl + < > moves up and down');
+  run(`key('['); key('['); key(']'); key(']'); key(']')`);
+  assert.deepEqual(run('pick(1, "y")'), y1.map(y => y + 50), '[ up, ] down: net 50 down');
+  run(`key('<', true); key(']', true)`); assert.deepEqual(run('pick(1, "y")'), y1.map(y => y + 50), 'Ctrl combinations do nothing');
+  run(`G.scheme = 'keyboard'; key(']'); G.scheme = 'mouse'`); assert.deepEqual(run('pick(1, "y")'), y1.map(y => y + 50), 'the keyboard scheme keeps [ ] for focusing tags');
   assert.equal(run('moved.length'), 8, 'each press saves the moved tables'); assert.equal(run('moved[0]'), 4);
   run(`key('x'); m.graphOpen = false; key('>')`); assert.equal(run('moved.length'), 8, 'other keys, or a closed graph, do nothing');
 });
