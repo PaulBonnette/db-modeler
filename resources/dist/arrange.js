@@ -211,6 +211,13 @@
 
   /* ---------------- 3D counterparts ---------------- */
 
+  /** One column straight down Y, parents first (used by Columns 3D: the tag's plane is a single column). */
+  function oneColumn(nodes, edges, o) {
+    const pos = new Map(), {depth} = hierarchy(nodes, edges); let y = 0;
+    [...nodes].sort((a, b) => depth.get(a.id) - depth.get(b.id) || byName(a, b)).forEach(n => { put(pos, n, 0, y + n.h / 2); y += n.h + o.gap; });
+    return center(pos);
+  }
+
   /** A 3D layout: every tag is its own plane, stacked along Z, and inside a plane the tag's tables are laid out exactly like the flat version
    *  does (only the tag's own tables and foreign keys count). Planes are centred on each other. */
   function planes(flat) {
@@ -242,7 +249,7 @@
     layers: {label: 'Layers (parents above)', hint: 'One row per foreign-key level: parents on top, children below, tags kept together in a row.', run: layers},
     family: {label: 'Family tree (min. distance)', hint: 'Each child directly below its parent at the minimum distance.', run: family},
     bytag: {label: 'Blocks by tag', hint: 'One compact block per tag, side by side.', run: byTag},
-    columns3d: {dim: 3, label: 'Columns', hint: 'Each tag in its own plane, stacked in depth; inside a plane, columns like the flat version.', run: planes(columns)},
+    columns3d: {dim: 3, label: 'Columns', hint: 'Each tag is one column, straight down Y (parents first), one behind the other in depth.', run: planes(oneColumn)},
     spread3d: {dim: 3, label: 'Spread', hint: 'Each tag in its own plane; inside a plane the tables keep their place but are pushed apart.', run: planes(spread)},
     grid3d: {dim: 3, label: 'Compact grid', hint: 'Each tag in its own plane, laid out as a compact grid.', run: planes(grid)},
     layers3d: {dim: 3, label: 'Layers', hint: 'Each tag in its own plane; inside a plane one row per foreign-key level, parents above.', run: planes(layers)},

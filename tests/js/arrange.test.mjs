@@ -139,7 +139,7 @@ test('flat kinds put everything on one plane (z = 0): no table is ever behind an
 });
 
 test('3D kinds: every tag is one plane, planes are stacked in tag order, each plane looks like the flat version of that tag', () => {
-  for (const k of kinds2) {
+  for (const k of kinds2.filter(k => k !== 'columns')) { // (Columns 3D is one column per tag: tested below)
     const deep = arrange(k + '3d', nodes, edges, opts);
     const zOf = t => new Set(nodes.filter(n => tagOf(n) === t).map(n => deep.get(n.id).z));
     assert.equal(zOf(10).size, 1, k); assert.equal(zOf(20).size, 1, k);
@@ -152,6 +152,17 @@ test('3D kinds: every tag is one plane, planes are stacked in tag order, each pl
     }
     assert.deepEqual(overlaps(nodes, deep, 0), []);
   }
+});
+
+test('columns3d: each tag is a single column straight down Y, parents first, tags one behind the other in Z', () => {
+  const pos = arrange('columns3d', nodes, edges, opts);
+  nodes.forEach(n => assert.equal(pos.get(n.id).x, 0, 'only Y is used inside a plane'));
+  for (const t of [10, 20]) {
+    const g = nodes.filter(n => tagOf(n) === t).sort((a, b) => pos.get(a.id).y - pos.get(b.id).y);
+    assert.equal(new Set(g.map(n => pos.get(n.id).z)).size, 1);
+    g.slice(1).forEach((n, i) => assert.ok(pos.get(n.id).y - n.h / 2 >= pos.get(g[i].id).y + g[i].h / 2, 'stacked without touching'));
+  }
+  assert.deepEqual(overlaps(nodes, pos, 0), []);
 });
 
 test('3D kinds: a single tag is one plane at z = 0', () => {
