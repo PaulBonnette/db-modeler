@@ -78,3 +78,22 @@ test('the 3D view rotates by dragging (right button, Ctrl, Alt) and by the rotat
     const y = yaw(); run('G.rotate(.2)'); assert.ok(Math.abs(yaw() - y - .2) < 1e-9); run('G.rotate(-.2)'); assert.ok(Math.abs(yaw() - y) < 1e-9);
   }
 });
+
+test('< and > move the selected tag along Z in steps of 50, only with a tag selected and a 3D arrangement', () => {
+  const {run} = boot();
+  run(`
+    var tags = [{id: 1, color: '#f00'}, {id: 2, color: '#0f0'}];
+    var nodes = Array.from({length: 8}, (_, i) => ({id: i + 1, name: 't' + i, tags: [1 + i % 2], cols: [], x: i * 200, y: 0, z: null}));
+    var moved = [], status = [];
+    G = new Graph(el, el, {select() {}, moved() {}, movedMany: n => moved.push(n.length), status: t => status.push(t)}); G.setData(nodes, [], tags); G.setView('3d', [], null); G.fit(); G.draw();
+    var m = modeler(); Object.assign(m, {graphOpen: true});
+    var key = k => m.zKey({key: k, preventDefault() {}, target: {tagName: 'DIV'}});`);
+  run(`G.curTag = 1; key('>')`); assert.match(run('status.at(-1)'), /3D layout/, 'classic tag layers: asked to arrange first');
+  run(`G.nodes.forEach(n => n.z = n.tags[0] === 1 ? -200 : 200); G.dirty = true; G.fit(); G.draw(); G.curTag = null; key('>')`);
+  assert.match(run('status.at(-1)'), /Select a tag/); assert.equal(run('G.nodes.every(n => Math.abs(n.z) === 200)'), true);
+  run(`G.curTag = 1; key('>'); key('>'); key('<')`);
+  assert.equal(run(`G.nodes.filter(n => n.tags[0] === 1).every(n => n.z === -150)`), true, 'tag 1 moved +50 net');
+  assert.equal(run(`G.nodes.filter(n => n.tags[0] === 2).every(n => n.z === 200)`), true, 'other tag untouched');
+  assert.equal(run('moved.length'), 3, 'each press saves the moved tables'); assert.equal(run('moved[0]'), 4);
+  run(`key('x'); m.graphOpen = false; key('>')`); assert.equal(run('moved.length'), 3, 'other keys, or a closed graph, do nothing');
+});
