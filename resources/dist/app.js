@@ -81,7 +81,7 @@ const inputLabel = (scheme, spec) => scheme === 'keyboard' ? (KEY_NAMES[spec] ||
 const CONTROL_SCHEMES = {
   mouse: {
     label: 'Mouse',
-    hint: m => m === '3d' ? 'Drag the background to pan · wheel to zoom · right-drag to rotate · click a tab to select a tag, then < > move it in depth and Ctrl + < > up and down · Shift-click a tab for 2D (Esc returns) · double-click the background to reset' : 'Drag a table to move it · drag background to move · wheel to zoom · click a table to select it',
+    hint: m => m === '3d' ? 'Drag the background to pan · wheel to zoom · right-drag to rotate · click a tab to select a tag, then < > slide it sideways and Ctrl + < > up and down · Shift-click a tab for 2D (Esc returns) · double-click the background to reset' : 'Drag a table to move it · drag background to move · wheel to zoom · click a table to select it',
     start: () => () => {},
   },
   keyboard: {
@@ -414,10 +414,10 @@ function modeler() { return {
     this.scenFocus();
     try { await this.$refs.graphBox.requestFullscreen?.(); navigator.keyboard?.lock?.(['Escape']).catch(() => {}); } catch {} // with Escape locked, it reaches the page; hold it to leave full screen
   },
-  /** < and > move the selected tag's plane along Z; Ctrl + < and > move it up and down (Y). Any control scheme. */
+  /** < and > slide the selected tag's plane left and right (X), stepping it out of the line the planes are stacked on; Ctrl + < and > move it up and down (Y). Any control scheme. */
   zKey(e) {
     if (!this.graphOpen || !G || G.capturing || typing(e) || e.metaKey || e.altKey || (e.key !== '<' && e.key !== '>')) return;
-    e.preventDefault(); G.moveTag(e.ctrlKey ? 'y' : 'z', e.key === '>' ? 1 : -1);
+    e.preventDefault(); G.moveTag(e.ctrlKey ? 'y' : 'x', e.key === '>' ? 1 : -1);
   },
   closeGraph() { G?.stopPulse(); navigator.keyboard?.unlock?.(); this.graphOpen = false; this.kmOpen = false; this.stopCapture(); G?.setControl(null); if (document.fullscreenElement) document.exitFullscreen(); },
   toggleFull() { document.fullscreenElement ? document.exitFullscreen() : this.$refs.graphBox.requestFullscreen?.(); },
@@ -712,7 +712,7 @@ function modeler() { return {
 const YAW0 = Math.PI / 2; // default: seen from the side, so the tag layers (planes) are on edge and the middle one is a line
 const VOLYAW = .6;     // 3D arrangements (one plane per tag) start at an angle, so the planes can be told apart; flat ones are seen face-on
 const PITCH = 0;       // fixed: always look straight at the tables, never down or up
-const ZSTEP = 50;      // one press of < or > (with Ctrl: up / down) moves the selected tag's plane this far in depth (planes of a 3D arrangement are 400 apart)
+const ZSTEP = 50;      // one press of < or > (with Ctrl: up / down) moves the selected tag's plane this far (planes of a 3D arrangement are 400 apart in depth)
 const GAP = 300;       // distance between tag layers in 3D
 const SEL = '#22d3ee', REL = '#facc15';
 class Graph {
@@ -788,14 +788,14 @@ class Graph {
     return true;
   }
   /** Turn the 3D view by an angle (buttons: works with every control scheme, and without a modifier key). */
-  /** Move the selected tag's plane (all the tables drawn in it) along Z (depth) or Y (up / down). Only for views arranged with a 3D layout, where each table has its own depth. */
+  /** Move the selected tag's plane (all the tables drawn in it) along X (left / right) or Y (up / down). Only for views arranged with a 3D layout, where each table has its own depth. */
   moveTag(axis, d) {
     if (this.mode !== '3d') return this.cb.status?.('Switch to the 3D view to move a tag.');
-    if (this.curTag == null) return this.cb.status?.('Select a tag first (click its tab), then press < or > to move it in depth (Ctrl + < or > moves it up and down).');
+    if (this.curTag == null) return this.cb.status?.('Select a tag first (click its tab), then press < or > to slide it sideways (Ctrl + < or > moves it up and down).');
     this.refresh(); if (!this.volume) return this.cb.status?.('Arrange the tables with a 3D layout first: then every tag is a plane that can be moved in depth.');
     const ns = this.inst.filter(i => i.tag === this.curTag).map(i => i.n); if (!ns.length) return;
     ns.forEach(n => n[axis] += d * ZSTEP); this.dirty = true; this.cb.movedMany?.(ns); this.draw();
-    this.cb.status?.(`${this.tags.find(t => t.id === this.curTag)?.name ?? 'Tag'}: ${axis === 'z' ? 'depth ' + Math.round(this.layerZ(this.curTag)) : 'moved ' + (d < 0 ? 'up' : 'down') + ' to y ' + Math.round(ns[0].y)}`);
+    this.cb.status?.(`${this.tags.find(t => t.id === this.curTag)?.name ?? 'Tag'}: ${axis === 'x' ? 'moved ' + (d < 0 ? 'left' : 'right') + ' to x ' + Math.round(ns[0].x) : 'moved ' + (d < 0 ? 'up' : 'down') + ' to y ' + Math.round(ns[0].y)}`);
   }
   rotate(d) { if (this.mode !== '3d') return; this.stopGlide(); this.fitted = false; this.c3.yaw += d; this.draw(); }
   stopGlide() { this._glide = null; this._glideOff?.(); this._glideOff = null; }
