@@ -139,7 +139,7 @@ test('flat kinds put everything on one plane (z = 0): no table is ever behind an
 });
 
 test('3D kinds: every tag is one plane, planes are stacked in tag order, each plane looks like the flat version of that tag', () => {
-  for (const k of kinds2.filter(k => k !== 'columns')) { // (Columns 3D is one column per tag: tested below)
+  for (const k of kinds2.filter(k => k !== 'columns' && k !== 'spread')) { // (Columns 3D and Spread 3D differ from the flat version inside a plane: tested below)
     const deep = arrange(k + '3d', nodes, edges, opts);
     const zOf = t => new Set(nodes.filter(n => tagOf(n) === t).map(n => deep.get(n.id).z));
     assert.equal(zOf(10).size, 1, k); assert.equal(zOf(20).size, 1, k);
@@ -165,9 +165,24 @@ test('columns3d: each tag is a single column straight down Y, parents first, tag
   assert.deepEqual(overlaps(nodes, pos, 0), []);
 });
 
+test('spread3d: up to 4 tables of a tag sit behind each other (never more), the tag stays shorter than flat Spread, parents above children', () => {
+  const tag = Array.from({length: 24}, (_, i) => ({id: i + 1, name: 's' + String(i).padStart(2, '0'), w: 140, h: 80, tags: [1], x: 0, y: 0}));
+  const ed = Array.from({length: 23}, (_, i) => ({parent: Math.floor(i / 3) + 1, child: i + 2})), o1 = {tagOrder: [1]};
+  const deep = arrange('spread3d', tag, ed, o1), flat = arrange('spread', tag, ed, o1);
+  const zs = new Set([...deep.values()].map(p => p.z)); assert.ok(zs.size > 1 && zs.size <= 4, 'z slots used: ' + zs.size);
+  const height = m => { const y = tag.map(n => m.get(n.id).y); return Math.max(...y) - Math.min(...y); };
+  assert.ok(height(deep) < height(flat), `shorter on Y: ${height(deep)} vs ${height(flat)}`);
+  assert.deepEqual(overlaps(tag, deep, 0), []);
+  ed.forEach(e => assert.ok(deep.get(e.child).y - 40 >= deep.get(e.parent).y + 40, `${e.parent}->${e.child}`));
+  // two tags: the planes with their depth do not run into each other
+  const two = tag.map((n, i) => ({...n, tags: [1 + (i % 2)]})), p2 = arrange('spread3d', two, [], {tagOrder: [1, 2]});
+  const zr = t => { const v = two.filter(n => n.tags[0] === t).map(n => p2.get(n.id).z); return [Math.min(...v), Math.max(...v)]; };
+  assert.ok(zr(1)[1] < zr(2)[0], 'plane of tag 1 ends before the plane of tag 2 starts');
+});
+
 test('3D kinds: a single tag is one plane at z = 0', () => {
   const one = nodes.filter(n => tagOf(n) === 10);
-  kinds3.forEach(k => arrange(k, one, [], opts).forEach(p => assert.equal(p.z, 0, k)));
+  kinds3.forEach(k => { const zs = [...arrange(k, one, [], opts).values()].map(p => p.z); if (k === 'spread3d') assert.ok(Math.max(...zs) - Math.min(...zs) <= 3 * 120 && Math.abs(Math.max(...zs) + Math.min(...zs)) <= 120, 'centred, at most 4 slots'); else zs.forEach(z => assert.equal(z, 0, k)); });
 });
 
 test('unknown arrangement is an error', () => assert.throws(() => arrange('nope', nodes, edges), /Unknown arrangement/));

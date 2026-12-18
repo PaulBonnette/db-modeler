@@ -7,7 +7,7 @@
  *   opts:  {tagOrder: [tagId], focusTags: [tagId] (tags shown in this view), gap, minDist}
  * Result: Map id -> {x, y, z}, centred on 0,0 (and on z = 0). */
 (function (root) {
-  const GAP = 40, MIN_DIST = 70, ZGAP = 220, PLANE_GAP = 400; // ZGAP: tables closer than this in Z can touch; PLANE_GAP: distance between two tag planes in 3D
+  const GAP = 40, MIN_DIST = 70, ZGAP = 220, PLANE_GAP = 400, MAX_DEPTH = 4, SLOT_GAP = 120; // ZGAP: tables closer than this in Z can touch; PLANE_GAP: distance between two tag planes in 3D; a tag may put up to MAX_DEPTH tables behind each other (3D Spread), SLOT_GAP apart
 
   const byName = (a, b) => String(a.name ?? a.id).localeCompare(String(b.name ?? b.id)) || (a.id > b.id ? 1 : -1);
   const center = pos => {
@@ -218,15 +218,44 @@
     return center(pos);
   }
 
-  /** A 3D layout: every tag is its own plane, stacked along Z, and inside a plane the tag's tables are laid out exactly like the flat version
-   *  does (only the tag's own tables and foreign keys count). Planes are centred on each other. */
+  /** Spread in depth: like Spread, but a table that would touch another does not go lower: it goes one slot back (up to MAX_DEPTH slots, SLOT_GAP apart),
+   *  so a tag stays short on Y. Every table is below its parents. Returns x, y and z (the slot, in z units from the front slot). */
+  function spreadDeep(nodes, edges, o) {
+    const pos = new Map(); if (!nodes.length) return pos;
+    const seen = new Set(), P = [...nodes].sort(byName).map((n, i) => {
+      let x = n.x, y = n.y; const k = x == null || y == null ? '' : Math.round(x) + ',' + Math.round(y);
+      if (k === '' || seen.has(k)) { const a = i * 2.4, r = 40 * Math.sqrt(i + 1); x = (x ?? 0) + Math.cos(a) * r; y = (y ?? 0) + Math.sin(a) * r; }
+      seen.add(Math.round(x) + ',' + Math.round(y)); return {n, x, y};
+    });
+    const seed = new Map(P.map(p => [p.n.id, p])), {parents} = hierarchy(nodes, edges), byId = new Map(nodes.map(n => [n.id, n]));
+    const done = new Set(), placed = [], queue = P.map(p => p.n).sort((a, b) => (seed.get(a.id).y - a.h / 2) - (seed.get(b.id).y - b.h / 2) || byName(a, b));
+    while (queue.length) {
+      const i = queue.findIndex(n => parents.get(n.id).every(p => done.has(p))), n = queue.splice(i < 0 ? 0 : i, 1)[0], x = seed.get(n.id).x;
+      let top = Math.max(seed.get(n.id).y - n.h / 2, ...parents.get(n.id).map(q => pos.get(q).y + byId.get(q).h / 2 + o.gap)), slot = -1;
+      while (slot < 0) {
+        let next = 1e18;
+        for (let s = 0; s < MAX_DEPTH && slot < 0; s++) {
+          const blockers = placed.filter(m => { const q = pos.get(m.id); return q.slot === s && Math.abs(q.x - x) < (m.w + n.w) / 2 + o.gap && top < q.y + m.h / 2 + o.gap && top + n.h > q.y - m.h / 2 - o.gap; });
+          if (!blockers.length) slot = s; else next = Math.min(next, Math.max(...blockers.map(m => pos.get(m.id).y + m.h / 2 + o.gap)));
+        }
+        if (slot < 0) top = next; // all slots busy here: go lower
+      }
+      pos.set(n.id, {x, y: top + n.h / 2, slot, w: n.w, h: n.h}); placed.push(n); done.add(n.id);
+    }
+    const flat = center(pos); flat.forEach((p, id) => p.z = pos.get(id).slot * SLOT_GAP);
+    return flat;
+  }
+
+  /** A 3D layout: every tag is its own plane, stacked along Z (in tag order), and inside a plane the tag's tables are laid out like the flat version
+   *  does (only the tag's own tables and foreign keys count). A flat layout that also returns z (tables behind each other inside the plane) takes that much room. */
   function planes(flat) {
     return (nodes, edges, o) => {
-      const pos = new Map(), groups = groupsOf(nodes, o);
-      groups.forEach(([, g], k) => {
-        const ids = new Set(g.map(n => n.id)), z = Math.round((k - (groups.length - 1) / 2) * PLANE_GAP);
-        flat(g, edges.filter(e => ids.has(e.parent) && ids.has(e.child)), o).forEach((p, id) => pos.set(id, {...p, z}));
+      const pos = new Map(), groups = groupsOf(nodes, o); let start = 0; const all = [];
+      groups.forEach(([, g]) => {
+        const ids = new Set(g.map(n => n.id)), lay = flat(g, edges.filter(e => ids.has(e.parent) && ids.has(e.child)), o), zs = [...lay.values()].map(p => p.z || 0), span = Math.max(0, ...zs);
+        lay.forEach((p, id) => all.push([id, {...p, z: start + (p.z || 0)}])); start += span + PLANE_GAP;
       });
+      const mid = (start - PLANE_GAP) / 2; all.forEach(([id, p]) => pos.set(id, {...p, z: Math.round(p.z - mid)}));
       return pos;
     };
   }
@@ -250,7 +279,7 @@
     family: {label: 'Family tree (min. distance)', hint: 'Each child directly below its parent at the minimum distance.', run: family},
     bytag: {label: 'Blocks by tag', hint: 'One compact block per tag, side by side.', run: byTag},
     columns3d: {dim: 3, label: 'Columns', hint: 'Each tag is one column, straight down Y (parents first), one behind the other in depth.', run: planes(oneColumn)},
-    spread3d: {dim: 3, label: 'Spread', hint: 'Each tag in its own plane; inside a plane the tables keep their place but are pushed apart.', run: planes(spread)},
+    spread3d: {dim: 3, label: 'Spread', hint: 'Each tag in its own plane; tables keep their place, and up to 4 can sit behind each other instead of making the tag tall. Parents above children.', run: planes(spreadDeep)},
     grid3d: {dim: 3, label: 'Compact grid', hint: 'Each tag in its own plane, laid out as a compact grid.', run: planes(grid)},
     layers3d: {dim: 3, label: 'Layers', hint: 'Each tag in its own plane; inside a plane one row per foreign-key level, parents above.', run: planes(layers)},
     family3d: {dim: 3, label: 'Family tree', hint: 'Each tag in its own plane, drawn as a family tree at the minimum distance.', run: planes(family)},
