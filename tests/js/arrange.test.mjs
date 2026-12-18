@@ -114,13 +114,13 @@ test('many tables: 150 random-sized tables never overlap in any arrangement', ()
 });
 
 // every kind: a child is always fully below each of its parents (random acyclic schema, tags and sizes mixed)
-test('parents are above children in every arrangement, across tags too', () => {
+test('parents are above children in every arrangement (flat: across tags too; 3D: inside each tag plane)', () => {
   let s = 3; const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
   const T = Array.from({length: 120}, (_, i) => ({id: i + 1, name: 'p' + i, w: 90 + rnd() * 160, h: 30 + rnd() * 200, tags: [1 + Math.floor(rnd() * 6)], x: rnd() * 400, y: rnd() * 400}));
   const E = Array.from({length: 150}, () => { const a = 1 + Math.floor(rnd() * 119), b = a + 1 + Math.floor(rnd() * (120 - a)); return {parent: a, child: b}; });
   for (const kind of Object.keys(KINDS)) {
     const pos = arrange(kind, T, E, {tagOrder: [1, 2, 3, 4, 5, 6]}), by = id => T.find(n => n.id === id);
-    E.forEach(e => assert.ok(pos.get(e.child).y - by(e.child).h / 2 >= pos.get(e.parent).y + by(e.parent).h / 2 - 1e-6, `${kind}: ${e.parent} -> ${e.child}`));
+    E.filter(e => !KINDS[kind].dim || by(e.parent).tags[0] === by(e.child).tags[0]).forEach(e => assert.ok(pos.get(e.child).y - by(e.child).h / 2 >= pos.get(e.parent).y + by(e.parent).h / 2 - 1e-6, `${kind}: ${e.parent} -> ${e.child}`));
     assert.deepEqual(overlaps(T, pos, 0), [], kind);
   }
 });
@@ -132,45 +132,31 @@ test('columns and spread: parents above children in the small schema, and tags s
 });
 
 const kinds3 = Object.keys(KINDS).filter(k => KINDS[k].dim), kinds2 = Object.keys(KINDS).filter(k => !KINDS[k].dim);
-test('2D kinds return no z, 3D kinds always do', () => {
-  kinds2.forEach(k => arrange(k, nodes, edges, opts).forEach(p => assert.equal(p.z, undefined, k)));
-  kinds3.forEach(k => { assert.equal(kinds2.includes(k.replace('3d', '')), true, k + ' has a 2D counterpart'); arrange(k, nodes, edges, opts).forEach(p => assert.equal(typeof p.z, 'number', k)); });
+test('flat kinds put everything on one plane (z = 0): no table is ever behind another', () => {
+  kinds2.forEach(k => arrange(k, nodes, edges, opts).forEach(p => assert.equal(p.z, 0, k)));
+  kinds2.forEach(k => assert.equal(kinds3.includes(k + '3d'), true, k + ' has a 3D counterpart'));
   assert.equal(kinds3.length, kinds2.length);
 });
 
-test('3D: tags along X (columns, layers, grid), depth used so the footprint is smaller than the flat version', () => {
-  let s = 5; const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
-  const big = Array.from({length: 80}, (_, i) => ({id: i + 1, name: 'n' + String(i).padStart(2, '0'), w: 120 + rnd() * 60, h: 60 + rnd() * 80, tags: [1 + (i % 8)], x: 0, y: 0}));
-  const be = Array.from({length: 70}, (_, i) => ({parent: i + 1, child: i + 2 + Math.floor(rnd() * 9)})).filter(e => e.child <= 80);
-  const area = (pos, list) => { const x = list.map(n => pos.get(n.id).x), y = list.map(n => pos.get(n.id).y); return (Math.max(...x) - Math.min(...x)) * (Math.max(...y) - Math.min(...y)); };
-  const o = {tagOrder: [1, 2, 3, 4, 5, 6, 7, 8]};
-  for (const k of ['columns', 'layers', 'grid', 'bytag']) {
-    const flat = arrange(k, big, be, o), deep = arrange(k + '3d', big, be, o);
-    if (k !== 'bytag') assert.ok(area(deep, big) < area(flat, big), `${k}3d needs less width x height than ${k}: ${area(deep, big)} vs ${area(flat, big)}`);
-    assert.ok(new Set(big.map(n => deep.get(n.id).z)).size > 1, k + '3d uses depth');
-    assert.deepEqual(overlaps(big, deep, 0), []);
+test('3D kinds: every tag is one plane, planes are stacked in tag order, each plane looks like the flat version of that tag', () => {
+  for (const k of kinds2) {
+    const deep = arrange(k + '3d', nodes, edges, opts);
+    const zOf = t => new Set(nodes.filter(n => tagOf(n) === t).map(n => deep.get(n.id).z));
+    assert.equal(zOf(10).size, 1, k); assert.equal(zOf(20).size, 1, k);
+    assert.ok([...zOf(10)][0] < [...zOf(20)][0], 'tag order along Z');
+    assert.ok([...zOf(20)][0] - [...zOf(10)][0] >= 220, 'planes are clear of each other');
+    for (const t of [10, 20]) { // same x, y as the flat layout of that tag alone
+      const g = nodes.filter(n => tagOf(n) === t), ids = new Set(g.map(n => n.id));
+      const alone = arrange(k, g, edges.filter(e => ids.has(e.parent) && ids.has(e.child)), opts);
+      g.forEach(n => { assert.equal(deep.get(n.id).x, alone.get(n.id).x, k); assert.equal(deep.get(n.id).y, alone.get(n.id).y, k); });
+    }
+    assert.deepEqual(overlaps(nodes, deep, 0), []);
   }
-  for (const k of ['columns3d', 'layers3d', 'grid3d']) assert.ok(separate(arrange(k, big, be, o), 'x', big.map(n => ({...n, tags: n.tags}))), k + ': a tag is one X range');
 });
 
-test('layers3d: a level is one Y, the tables of a tag on a level are one behind the other', () => {
-  const pos = arrange('layers3d', nodes, edges, opts);
-  // tables 1 and 6 are both roots of different tags... 2 and 3 are both children of 1 in tag 10: same x and y, different z
-  assert.equal(pos.get(2).x, pos.get(3).x); assert.equal(pos.get(2).y, pos.get(3).y); assert.notEqual(pos.get(2).z, pos.get(3).z);
-});
-
-test('family3d: siblings fan out in depth, not sideways', () => {
-  const pos = arrange('family3d', nodes, edges, {...opts, minDist: 90});
-  assert.equal(pos.get(8).x, pos.get(10).x); assert.equal(pos.get(8).y, pos.get(10).y); assert.notEqual(pos.get(8).z, pos.get(10).z);
-});
-
-test('spread3d: tables that already have room keep their place; stacked ones move back in depth', () => {
-  const placed = nodes.slice(0, 3).map((n, i) => ({...n, x: i * 1000, y: 0}));
-  const pos = arrange('spread3d', placed, [], opts);
-  assert.equal(new Set([...pos.values()].map(p => p.z)).size, 1);
-  const stacked = arrange('spread3d', nodes.map(n => ({...n, x: 0, y: 0})), [], opts);
-  assert.ok(new Set([...stacked.values()].map(p => p.z)).size > 1);
-  assert.deepEqual(overlaps(nodes, stacked, 0), []);
+test('3D kinds: a single tag is one plane at z = 0', () => {
+  const one = nodes.filter(n => tagOf(n) === 10);
+  kinds3.forEach(k => arrange(k, one, [], opts).forEach(p => assert.equal(p.z, 0, k)));
 });
 
 test('unknown arrangement is an error', () => assert.throws(() => arrange('nope', nodes, edges), /Unknown arrangement/));

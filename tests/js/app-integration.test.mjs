@@ -36,19 +36,19 @@ test('arrange in the real app: all tags, then one tag; no overlap, centred, face
   for (const kind of Object.keys(Arrange.KINDS)) {
     run(`m.arrange('${kind}')`);
     assert.equal(overlapsIn(), 0, kind + ' (all tags)');
-    if (Arrange.KINDS[kind].dim) { // a 3D arrangement: every table once, at its own depth, no tag planes, seen at an angle so the depth shows
-      assert.equal(run('G.volume'), true, kind); assert.equal(run('G.layers.length'), 0); assert.equal(run('G.inst.length'), 30);
-      assert.equal(run('G.cam.yaw'), run('VOLYAW')); assert.ok(run('G.nodes.every(n => n.z != null)'));
-    } else {
-      assert.equal(run('G.volume'), false, kind); assert.equal(run('G.layers.length'), 3);
-      assert.equal(run('G.cam.yaw'), run('YAW0'), 'several layers: seen from the side as designed');
-      assert.ok(run('G.nodes.every(n => n.z == null)'), '2D arrangements clear the depth');
+    if (Arrange.KINDS[kind].dim) { // 3D: every table once, every tag its own plane, seen at an angle so the planes show
+      assert.equal(run('G.volume'), true, kind); assert.equal(run('G.layers.length'), 3); assert.equal(run('G.inst.length'), 30);
+      assert.equal(run('G.cam.yaw'), run('VOLYAW')); assert.equal(run('new Set(G.nodes.map(n => n.z)).size'), 3, 'one z per tag');
+      assert.equal(run('G.layerZ(1) < G.layerZ(2) && G.layerZ(2) < G.layerZ(3)'), true);
+    } else { // flat: one plane, face-on, nothing behind anything
+      assert.equal(run('G.volume'), true, kind); assert.equal(run('G.layers.length'), 0); assert.equal(run('G.cam.yaw'), 0, 'face-on');
+      assert.ok(run('G.nodes.every(n => n.z === 0)'));
     }
     assert.ok(run('m.arrUndo') !== null);
   }
   // one tag: the plane must be face-on, not on edge, and fitted
   run(`m.gtags = [2]; m.redraw(); m.arrange('columns');`);
-  assert.equal(run('G.layers.length'), 1);
+  assert.equal(run('G.layers.length'), 0);
   assert.equal(run('G.cam.yaw'), 0, 'a single-tag plane faces the viewer');
   assert.equal(run('G.nodes.filter(n => G.isVis(n)).length'), 10);
   assert.equal(overlapsIn(), 0);

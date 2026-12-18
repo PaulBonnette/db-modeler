@@ -444,7 +444,7 @@ function modeler() { return {
   relayout() { this.arrUndo = this.snapshotPos(G.nodes); G.nodes.forEach(n => n.z = null); this.persistPos(G.layout(true)); this.redraw(); },
   /** Arrangement wizards (see arrange.js): they work on the tables of the current view and never leave two touching. */
   /** [dim, kinds] for the two groups of the picker. The 2D view only offers the flat ones: depth would stack tables on top of each other there. */
-  arrangeGroups() { const all = Object.entries(Arrange.KINDS), flat = all.filter(([, k]) => !k.dim), deep = all.filter(([, k]) => k.dim); return this.g2d ? [['2D', flat]] : [['2D layouts (flat, on the tag layers)', flat], ['3D layouts (tags along X, depth along Z)', deep]]; },
+  arrangeGroups() { const all = Object.entries(Arrange.KINDS), flat = all.filter(([, k]) => !k.dim), deep = all.filter(([, k]) => k.dim); return this.g2d ? [['2D', flat]] : [['2D layouts (one flat plane)', flat], ['3D layouts (one plane per tag)', deep]]; },
   snapshotPos(nodes) { return nodes.map(n => ({id: n.id, x: n.x, y: n.y, z: n.z ?? null})); },
   arrange(kind) {
     if (!kind || !G) return;
@@ -705,7 +705,7 @@ function modeler() { return {
 
 /* ======================= canvas graph ======================= */
 const YAW0 = Math.PI / 2; // default: seen from the side, so the tag layers (planes) are on edge and the middle one is a line
-const VOLYAW = .6;     // 3D arrangements (tables at their own depth) start at an angle, so the depth can be seen
+const VOLYAW = .6;     // 3D arrangements (one plane per tag) start at an angle, so the planes can be told apart; flat ones are seen face-on
 const PITCH = 0;       // fixed: always look straight at the tables, never down or up
 const GAP = 300;       // distance between tag layers in 3D
 const SEL = '#22d3ee', REL = '#facc15';
@@ -736,7 +736,7 @@ class Graph {
   resetSession() { this.stopGlide(); this.sel = this.selEdge = this.curTag = null; this.dirty = true; this.fit(); this.changed(); }
   fit() {
     if (this.dirty) this.build();
-    const c = this.cam; Object.assign(c, this.mode === '3d' ? {yaw: this.volume ? VOLYAW : this.layers.length > 1 ? YAW0 : 0, pitch: PITCH, zoom: 1, px: 0, py: 0} : {zoom: 1, px: 0, py: 0});
+    const c = this.cam; Object.assign(c, this.mode === '3d' ? {yaw: this.volume ? (this.layers.length ? VOLYAW : 0) : this.layers.length > 1 ? YAW0 : 0, pitch: PITCH, zoom: 1, px: 0, py: 0} : {zoom: 1, px: 0, py: 0});
     this.fitted = true;
     if (!this.inst.length || !this.W || !this.H) return;
     let mx = 1, my = 1; // everything scales with zoom, so measure at zoom 1 and divide
@@ -864,7 +864,7 @@ class Graph {
   build() {
     const f = this.filter, order = this.tags.map(t => t.id), rank = t => t === 0 ? 1e9 : order.indexOf(t);
     this.inst = []; const used = new Set(); const vis = this.nodes.filter(n => this.isVis(n));
-    // volume: every visible table has its own depth (a 3D arrangement), so each is drawn once, at that depth, instead of once per tag layer
+    // volume: every visible table has its own depth (it was arranged), so each is drawn once, at that depth, instead of once per tag layer
     this.volume = this.mode === '3d' && vis.length > 0 && vis.every(n => n.z != null);
     if (this.volume) vis.forEach(n => { const t = n.tags.filter(t => !f.length || f.includes(t)).sort((a, b) => rank(a) - rank(b))[0] ?? 0; this.inst.push({n, tag: t}); });
     else vis.forEach(n => {
@@ -872,7 +872,11 @@ class Graph {
       if (this.mode === '2d' || !ts.length) ts = [ts[0] ?? 0];
       ts.forEach(t => { this.inst.push({n, tag: t}); used.add(t); });
     });
-    this.layers = [...used].sort((a, b) => rank(a) - rank(b));
+    if (this.volume) { // tables at their own depth: a tag that has all its tables on its own depth is a plane (a flat arrangement has one depth: no planes)
+      this.zOf = new Map(); this.inst.forEach(i => { const a = this.zOf.get(i.tag) || this.zOf.set(i.tag, []).get(i.tag); a.push(i.n.z); });
+      this.zOf.forEach((a, t) => this.zOf.set(t, a.reduce((x, y) => x + y, 0) / a.length));
+      this.layers = new Set(this.inst.map(i => i.n.z)).size > 1 ? [...this.zOf.keys()].sort((a, b) => rank(a) - rank(b)) : [];
+    } else this.layers = [...used].sort((a, b) => rank(a) - rank(b));
     this.inst.forEach(i => i.z = this.volume ? i.n.z : this.layerZ(i.tag));
     const lo = (f) => Math.min(...this.inst.map(f)), hi = (f) => Math.max(...this.inst.map(f));
     this.cx = this.inst.length ? (lo(i => i.n.x - i.n.w / 2) + hi(i => i.n.x + i.n.w / 2)) / 2 : 0;
@@ -881,7 +885,7 @@ class Graph {
     this.dist = Math.max(1500, this.R * 2.4 + 300); // camera is always well outside the scene, so close-ups can't blow up
     this.dirty = false;
   }
-  layerZ(tag) { return this.mode === '3d' ? (this.layers.indexOf(tag) - (this.layers.length - 1) / 2) * GAP : 0; }
+  layerZ(tag) { if (this.volume) return this.zOf.get(tag) ?? 0; return this.mode === '3d' ? (this.layers.indexOf(tag) - (this.layers.length - 1) / 2) * GAP : 0; }
   proj(x, y, z) {
     const c = this.cam; x -= this.cx; y -= this.cy;
     if (this.mode === '2d') return {x: this.W / 2 + c.px + x * c.zoom, y: this.H / 2 + c.py + y * c.zoom, s: c.zoom, d: 0};
